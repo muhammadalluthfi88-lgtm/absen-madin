@@ -1,5 +1,5 @@
 // Ganti dengan URL Web App Google Apps Script yang berakhiran /exec.
-const API_URL = "https://script.google.com/macros/s/AKfycbyhyPGAFNRl2oAxpruHs668aHHALK7sIUfwFmvwJFLyhkIXsFQSlNdznDuyK8iAnkR1/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbwxl_ZvbNtBuoHPGS72bJxCq8QOm3cDV_x8Xhopq4KNRKvlC7XI75Gr2_8vIV5wZXEk/exec";
 
 const state = { token: sessionStorage.getItem("absensi_token") || "", user: null, classes: [], selected: new Set(), students: [], records: {}, date: localDate(), saved: false };
 const CLASS_ICONS = ["📘","📗","📙","📕","📒"];
@@ -71,7 +71,7 @@ async function initializeApp() {
   $("loginView").classList.add("hidden"); $("mainView").classList.remove("hidden"); $("logoutBtn").classList.remove("hidden");
   $("greeting").textContent = "Assalamu'alaikum, " + state.user.nama;
   $("userMeta").textContent = state.user.role === "admin" ? "Administrator • Semua kelas" : "Guru • " + state.classes.map(c=>c.nama_kelas).join(", ");
-  state.selected = new Set(); // default kosong: guru memilih kelas sendiri
+  state.selected = new Set(state.classes.map(c => c.kelas_id));
   renderClassPicker();
   $("dateSelect").value = state.date; $("monthSelect").value = localMonth();
   $("todayLabel").textContent = shortDate(state.date);
