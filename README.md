@@ -14,6 +14,7 @@ Aplikasi web responsif/PWA dengan frontend GitHub Pages, backend Google Apps Scr
 - Rekap bulanan per santri.
 - Ganti password.
 - Tampilan responsif dan dukungan instalasi PWA.
+- **Popup ajakan pasang aplikasi**: saat dibuka di browser dan belum terpasang, muncul popup berisi instruksi dan tombol Pasang Sekarang (Android/Chrome) atau petunjuk Tambah ke Layar Utama (iPhone). Popup tidak muncul jika aplikasi dibuka dari ikon yang sudah terpasang.
 
 ## A. Siapkan Google Spreadsheet
 1. Buat Spreadsheet baru, misalnya `Database Absensi Madin Ta’limut Taqwa`.
@@ -65,7 +66,7 @@ Kolom `role`:
 
 ## D. Deploy frontend ke GitHub Pages
 1. Buat repository GitHub, misalnya `absensi-santri-madin`.
-2. Upload `index.html`, `styles.css`, `app.js`, `manifest.webmanifest`, dan `sw.js` ke root repository.
+2. Upload `index.html`, `styles.css`, `app.js`, `install.js`, `manifest.webmanifest`, `sw.js`, `icon-192.png`, dan `icon-512.png` ke root repository.
 3. Buka `app.js`, ganti:
 ```javascript
 const API_URL = "PASTE_URL_WEB_APP_APPS_SCRIPT_DI_SINI";
@@ -91,11 +92,12 @@ dengan URL `/exec` dari deployment Apps Script.
 - `styles.css` — desain responsif.
 - `app.js` — logika frontend/API.
 - `manifest.webmanifest` — metadata PWA.
+- `install.js` — popup ajakan memasang aplikasi.
 - `sw.js` — cache aset frontend.
 - `icon-192.png`, `icon-512.png` — ikon instalasi PWA.
 
 ## Catatan pembaruan
-- Backend (`Code.gs`) hanya berubah pada nama dan nama kelas default; ikon PWA (`icon-192.png`, `icon-512.png`) masih ikon lama, ganti jika perlu.
+- Backend (`Code.gs`) hanya berubah pada nama dan nama kelas default; ikon PWA (`icon-192.png`, `icon-512.png`) sudah diganti dengan ikon masjid dan Al-Qur’an bernuansa biru dan emas.
 - Jika sebelumnya sudah dipasang, deploy ulang frontend. Versi cache service worker sudah dinaikkan agar pembaruan termuat.
 
 ## Alur absensi
@@ -103,3 +105,8 @@ dengan URL `/exec` dari deployment Apps Script.
 2. Centang santri yang **hadir**. Santri yang tidak dicentang otomatis tercatat **Alpa** (bisa diubah ke Sakit/Izin lewat tombol S/I/A yang muncul di baris santri).
 3. Simpan absensi.
 4. Bagikan Rekap WhatsApp. Hanya kelas yang dicentang yang masuk ke pesan.
+
+## Deteksi aplikasi sudah terpasang
+- Chrome Android (84+) dan Chrome/Edge desktop (140+) dicek langsung lewat `navigator.getInstalledRelatedApps()`, memakai `related_applications` di `manifest.webmanifest`. Jika sudah terpasang, popup tidak muncul walau dibuka dari tab browser.
+- iPhone (Safari) dan Firefox tidak mendukung pengecekan ini, jadi popup petunjuk tetap muncul di tab browser dan tidak muncul saat dibuka dari ikon layar utama.
+- Untuk Chrome/Edge desktop, `related_applications` perlu `id` berisi alamat lengkap aplikasi, misalnya `"id": "https://namaanda.github.io/"`. Android tidak memerlukannya.
