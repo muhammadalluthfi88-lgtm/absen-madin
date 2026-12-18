@@ -1,12 +1,17 @@
+// Versi aplikasi (naikkan setiap update; samakan dengan version.json dan sw.js).
+const APP_VERSION = "1.1.0";
+const APP_VERSION_DATE = "18 Des 2026";
+
 // Ganti dengan URL Web App Google Apps Script yang berakhiran /exec.
 const API_URL = "https://script.google.com/macros/s/AKfycbyPFaOTmC2tHAnYbhYhUj6weuT49gQJG4MjNclpsqH9BHwmgvSVoC81-qzsWIUfiIII/exec";
 
-// Token login disimpan di perangkat (berlaku 30 hari, diatur di Code.gs).
+// Token login disimpan di perangkat (berlaku 60 hari & diperpanjang otomatis tiap dibuka, diatur di Code.gs).
 const store = {
   get() { try { return localStorage.getItem("absensi_token"); } catch (_) { return ""; } },
   set(v) { try { localStorage.setItem("absensi_token", v); } catch (_) {} },
   clear() { try { localStorage.removeItem("absensi_token"); sessionStorage.removeItem("absensi_token"); } catch (_) {} }
 };
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) {}
 const state = { token: store.get() || "", user: null, classes: [], selected: new Set(), students: [], records: {}, date: localDate(), saved: false };
 const CLASS_ICONS = ["📘","📗","📙","📕","📒"];
 const CHUNK_SIZE = 25;
@@ -71,6 +76,7 @@ function logout(clear=true) {
 async function initializeApp() {
   const me = await call({action:"me"});
   state.user = me.user;
+  if (me.token) { state.token = me.token; store.set(me.token); } // perpanjang sesi
   const cls = await call({action:"classes"});
   state.classes = cls.classes;
   if (!state.classes.length) throw new Error("Belum ada kelas yang ditugaskan untuk akun ini.");
@@ -247,8 +253,29 @@ $("passwordForm").addEventListener("submit", async e=>{
   finally { showLoading(false); }
 });
 
-if ("serviceWorker" in navigator) window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+if ("serviceWorker" in navigator) {
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (reloaded) return; reloaded = true; location.reload(); });
+  window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").then(r => r.update()).catch(()=>{}));
+}
 if (state.token) {
   showLoading(true);
   initializeApp().catch(err=>{logout(false); $("loginError").textContent=err.message;}).finally(()=>showLoading(false));
 }
+
+// ---- Info versi ----
+(function () {
+  const el = document.getElementById("appVersion");
+  if (!el) return;
+  el.textContent = "Versi " + APP_VERSION + " • " + APP_VERSION_DATE;
+  fetch("./version.json?t=" + Date.now(), { cache: "no-store" })
+    .then(r => r.json())
+    .then(v => {
+      if (v.version === APP_VERSION) el.textContent += " ✓ terbaru";
+      else {
+        el.textContent += " • ada versi baru " + v.version + " (memuat ulang...)";
+        if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.update()));
+      }
+    })
+    .catch(() => {});
+})();

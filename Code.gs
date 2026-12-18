@@ -21,7 +21,7 @@ const APP = {
     ABSENSI: 'ABSENSI',
     PENGGUNA: 'PENGGUNA'
   },
-  SESSION_SECONDS: 2592000, // 30 hari
+  SESSION_SECONDS: 5184000, // 60 hari (minimal 30 hari; diperpanjang otomatis tiap aplikasi dibuka)
   DEFAULT_ADMIN: { username: 'admin', password: 'GantiSaya123!' }
 };
 
@@ -95,7 +95,7 @@ function route_(p) {
   if (!user) return { ok: false, error: 'Sesi berakhir. Silakan login kembali.' };
 
   switch (action) {
-    case 'me': return { ok: true, user: publicUser_(user) };
+    case 'me': return { ok: true, user: publicUser_(user), token: makeToken_(user) }; // perpanjang sesi (sliding)
     case 'classes': return { ok: true, classes: getClassesFor_(user) };
     case 'students': return students_(user, p);
     case 'attendance': return attendance_(user, p);
@@ -158,6 +158,7 @@ function authorize_(token) {
   if (sign_('pw|' + String(found.password_hash)).slice(0, 16) !== f[2]) return null;
   return {
     username: found.username,
+    password_hash: found.password_hash,
     nama: found.nama,
     role: found.role,
     kelas_ids: String(found.kelas_ids || '')

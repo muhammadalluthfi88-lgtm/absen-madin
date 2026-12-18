@@ -80,7 +80,7 @@ dengan URL `/exec` dari deployment Apps Script.
 ## E. Catatan keamanan dan operasional
 - Spreadsheet jangan dibagikan publik. Hanya pemilik/admin yang perlu akses ke database.
 - URL Apps Script memang ada di frontend; keamanan data bergantung pada autentikasi token dan pemeriksaan hak akses di backend.
-- Sesi login disimpan sementara di CacheService selama maksimal 6 jam; setelah kedaluwarsa pengguna login kembali.
+- Sesi login berlaku 60 hari dan diperpanjang otomatis setiap aplikasi dibuka (minimal 30 hari tanpa login ulang).
 - Jangan menghapus atau mengganti header kolom.
 - Backup Spreadsheet secara berkala.
 - Untuk penggunaan produksi, batasi akses Web App sesuai kebijakan organisasi dan uji dengan akun guru sebelum digunakan seluruhnya.
@@ -112,6 +112,15 @@ dengan URL `/exec` dari deployment Apps Script.
 - Untuk Chrome/Edge desktop, `related_applications` perlu `id` berisi alamat lengkap aplikasi, misalnya `"id": "https://namaanda.github.io/"`. Android tidak memerlukannya.
 
 ## Sesi login
-- Login berlaku **30 hari** (`SESSION_SECONDS` di `Code.gs`) dan tersimpan di perangkat, jadi guru tidak perlu login ulang setiap membuka aplikasi.
+- Login berlaku **60 hari** dan diperpanjang otomatis tiap aplikasi dibuka (`SESSION_SECONDS` di `Code.gs`) dan tersimpan di perangkat, jadi guru tidak perlu login ulang setiap membuka aplikasi.
 - Sesi otomatis tidak berlaku jika akun dinonaktifkan (kolom `aktif`) atau password diganti. Tombol Keluar menghapus sesi di perangkat tersebut.
 - Setelah `Code.gs` ini dipasang, semua guru perlu login sekali lagi.
+
+## Versi aplikasi
+- Versi tampil di bagian bawah halaman (contoh: `Versi 1.1.0 • 18 Des 2026 ✓ terbaru`).
+- Saat update, naikkan nomor versi di **tiga tempat**: `APP_VERSION` di `app.js`, `version.json`, dan `CACHE` di `sw.js`.
+- Jika tulisan versi di HP masih lama setelah upload ke GitHub, tunggu 1-2 menit (GitHub Pages) lalu buka ulang aplikasi. Tanda `✓ terbaru` berarti sudah sama dengan GitHub.
+- Perubahan `Code.gs` harus di-deploy ulang di Apps Script (**Deploy > Manage deployments > Edit > New version**).
+
+## Catatan versi
+- 1.1.0: sesi login 60 hari + perpanjang otomatis, keterangan versi, service worker network-first, default kelas/santri tidak tercentang.
