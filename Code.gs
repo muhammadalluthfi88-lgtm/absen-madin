@@ -185,7 +185,7 @@ function attendance_(user, p) {
   const tanggal = validDate_(p.tanggal);
   if (!canAccessClass_(user, kelasId)) return { ok: false, error: 'Tidak memiliki akses ke kelas ini.' };
   const records = readObjects_(APP.SHEETS.ABSENSI)
-    .filter(r => String(r.tanggal) === tanggal && String(r.kelas_id) === kelasId)
+    .filter(r => dateCell_(r.tanggal) === tanggal && String(r.kelas_id).trim() === kelasId)
     .map(r => ({
       santri_id: String(r.santri_id),
       status: String(r.status),
@@ -208,16 +208,18 @@ function saveAttendance_(user, p) {
     const header = values[0].map(String);
     const ix = {};
     header.forEach((h, i) => ix[h] = i);
+    // Simpan kolom tanggal sebagai teks biasa agar Sheets tidak mengubahnya menjadi Date.
+    sh.getRange(2, ix.tanggal + 1, Math.max(sh.getMaxRows() - 1, 1), 1).setNumberFormat('@');
     const rowByKey = {};
     for (let i = 1; i < values.length; i++) {
       const row = values[i];
-      if (dateCell_(row[ix.tanggal]) === tanggal && String(row[ix.kelas_id]) === kelasId) {
+      if (dateCell_(row[ix.tanggal]) === tanggal && String(row[ix.kelas_id]).trim() === kelasId) {
         rowByKey[String(row[ix.santri_id])] = i + 1;
       }
     }
 
     const validIds = new Set(readObjects_(APP.SHEETS.SANTRI)
-      .filter(r => truthy_(r.aktif) && String(r.kelas_id) === kelasId)
+      .filter(r => truthy_(r.aktif) && String(r.kelas_id).trim() === kelasId)
       .map(r => String(r.santri_id)));
 
     let saved = 0;
@@ -250,7 +252,7 @@ function report_(user, p) {
   const students = readObjects_(APP.SHEETS.SANTRI)
     .filter(r => truthy_(r.aktif) && String(r.kelas_id) === kelasId);
   const records = readObjects_(APP.SHEETS.ABSENSI)
-    .filter(r => String(r.kelas_id) === kelasId && String(r.tanggal).slice(0, 7) === month);
+    .filter(r => String(r.kelas_id).trim() === kelasId && dateCell_(r.tanggal).slice(0, 7) === month);
 
   const summary = {};
   students.forEach(s => summary[String(s.santri_id)] = {
@@ -350,9 +352,23 @@ function validDate_(s) {
   }
   return value;
 }
+// Sel tanggal yang dibaca dari Sheets bisa berupa objek Date (Sheets otomatis mengubah
+// teks "2026-12-18" menjadi tanggal). Date itu berada di zona waktu SPREADSHEET, bukan zona
+// waktu script, jadi harus diformat dengan zona waktu spreadsheet agar tanggalnya tidak bergeser
+// satu hari (penyebab absensi tersimpan tapi tidak ditemukan saat dibuka lagi).
+let SS_TZ_CACHE_ = null;
+function spreadsheetTz_() {
+  if (!SS_TZ_CACHE_) {
+    try {
+      const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+      SS_TZ_CACHE_ = SpreadsheetApp.openById(id).getSpreadsheetTimeZone() || Session.getScriptTimeZone();
+    } catch (_) { SS_TZ_CACHE_ = Session.getScriptTimeZone(); }
+  }
+  return SS_TZ_CACHE_;
+}
 function dateCell_(v) {
-  if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  return String(v);
+  if (v instanceof Date) return Utilities.formatDate(v, spreadsheetTz_(), 'yyyy-MM-dd');
+  return String(v).trim().slice(0, 10);
 }
 
 /**
