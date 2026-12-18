@@ -3,7 +3,7 @@ const APP_VERSION = "1.1.1";
 const APP_VERSION_DATE = "18 Des 2026";
 
 // Ganti dengan URL Web App Google Apps Script yang berakhiran /exec.
-const API_URL = "https://script.google.com/macros/s/AKfycbyPFaOTmC2tHAnYbhYhUj6weuT49gQJG4MjNclpsqH9BHwmgvSVoC81-qzsWIUfiIII/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbytoK4BndsuGCWKMs7g599o1I6Pr85edjE40XjZQp7dEyx9cdhGmRqKUI9RkbpltnMD/exec";
 
 // Token login disimpan di perangkat (berlaku 60 hari & diperpanjang otomatis tiap dibuka, diatur di Code.gs).
 const store = {
