@@ -14,6 +14,8 @@
  * tanpa masalah CORS/preflight. Semua aksi tulis tetap memerlukan token sesi.
  */
 
+const BACKEND_VERSION = '1.1.2';
+
 const APP = {
   SHEETS: {
     KELAS: 'KELAS',
@@ -89,7 +91,7 @@ function doGet(e) {
 function route_(p) {
   const action = String(p.action || '');
   if (action === 'login') return login_(p);
-  if (action === 'health') return { ok: true, app: 'Absensi Santri Madin Ta’limut Taqwa', time: new Date().toISOString() };
+  if (action === 'health') return { ok: true, backend: BACKEND_VERSION, app: 'Absensi Santri Madin Ta’limut Taqwa', time: new Date().toISOString() };
 
   const user = authorize_(p.token);
   if (!user) return { ok: false, error: 'Sesi berakhir. Silakan login kembali.' };
@@ -191,7 +193,11 @@ function attendance_(user, p) {
       status: String(r.status),
       catatan: String(r.catatan || '')
     }));
-  return { ok: true, records: records };
+  // Info diagnosa: berapa baris absensi kelas ini & contoh tanggal yang terbaca di sheet.
+  const all = readObjects_(APP.SHEETS.ABSENSI).filter(r => String(r.kelas_id).trim() === kelasId);
+  const contoh = [];
+  all.slice(-3).forEach(r => contoh.push(dateCell_(r.tanggal)));
+  return { ok: true, records: records, backend: BACKEND_VERSION, dbg: { baris_kelas: all.length, contoh_tanggal: contoh } };
 }
 
 function saveAttendance_(user, p) {
@@ -368,7 +374,15 @@ function spreadsheetTz_() {
 }
 function dateCell_(v) {
   if (v instanceof Date) return Utilities.formatDate(v, spreadsheetTz_(), 'yyyy-MM-dd');
-  return String(v).trim().slice(0, 10);
+  // Sel berformat teks yang berisi tanggal lama bisa terbaca sebagai nomor seri Sheets.
+  if (typeof v === 'number' && v > 20000 && v < 80000) {
+    return Utilities.formatDate(new Date(Math.round((v - 25569) * 86400000)), 'UTC', 'yyyy-MM-dd');
+  }
+  const str = String(v).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+  if (/^\d{5}$/.test(str)) return dateCell_(Number(str));
+  const d = new Date(str);
+  return isNaN(d.getTime()) ? str : Utilities.formatDate(d, spreadsheetTz_(), 'yyyy-MM-dd');
 }
 
 /**

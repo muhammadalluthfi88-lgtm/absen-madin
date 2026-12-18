@@ -1,9 +1,9 @@
 // Versi aplikasi (naikkan setiap update; samakan dengan version.json dan sw.js).
-const APP_VERSION = "1.1.1";
+const APP_VERSION = "1.1.2";
 const APP_VERSION_DATE = "18 Des 2026";
 
 // Ganti dengan URL Web App Google Apps Script yang berakhiran /exec.
-const API_URL = "https://script.google.com/macros/s/AKfycbwjqlQXm3JbVWkWVbkx3dAcAvdrjPbtp6AAWbcyZ_Rka9xJ533ijogsAMGNChsJ7D-L/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbyPFaOTmC2tHAnYbhYhUj6weuT49gQJG4MjNclpsqH9BHwmgvSVoC81-qzsWIUfiIII/exec";
 
 // Token login disimpan di perangkat (berlaku 60 hari & diperpanjang otomatis tiap dibuka, diatur di Code.gs).
 const store = {
@@ -137,6 +137,11 @@ async function loadClassDay() {
     $("totalStudents").textContent = state.students.length + " santri • " + classes.length + " kelas";
     $("saveHint").textContent = state.students.length ? "Centang santri yang hadir. Yang tidak dicentang otomatis Alpa." : "Belum ada data santri di kelas terpilih.";
     if (existing) { state.saved = true; $("shareBtn").classList.remove("hidden"); }
+    else {
+      const d = results.map(([, att]) => att.dbg).filter(Boolean);
+      const rows = d.reduce((n, x) => n + x.baris_kelas, 0);
+      if (rows) message("Belum ada absensi tersimpan untuk " + state.date + ". Tanggal yang ada di sheet: " + [...new Set(d.flatMap(x => x.contoh_tanggal))].join(", ") + " • backend " + (results[0][1].backend || "lama"));
+    }
   } catch(err) { message(err.message, true); }
   finally { showLoading(false); }
 }
