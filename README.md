@@ -1,0 +1,105 @@
+# Aplikasi Absensi Santri Madin Ta’limut Taqwa
+
+Aplikasi web responsif/PWA dengan frontend GitHub Pages, backend Google Apps Script, dan database Google Spreadsheet.
+
+## Fitur saat ini
+- Login admin/guru.
+- Pembatasan akses guru berdasarkan `kelas_ids`.
+- Kelas 1, 2, dan 3 (kode internal ULA1, ULA2, ULA3).
+- **Absensi beberapa kelas sekaligus**: centang satu atau lebih kelas, semua santri tampil dalam satu halaman dengan penanda kelas.
+- **Bagikan Rekap WhatsApp**: setelah absensi disimpan, tombol hijau membuka WhatsApp dengan pesan rekap per kelas (Hadir/Sakit/Izin/Alpa) beserta tanggal; guru tinggal memilih grup.
+- Absensi harian: H (Hadir), S (Sakit), I (Izin), A (Alpa).
+- Tombol "Hadir semua" (untuk semua kelas yang dicentang), pencarian santri, ubah status, dan simpan.
+- Mencegah catatan ganda per santri, kelas, dan tanggal (update jika sudah ada).
+- Rekap bulanan per santri.
+- Ganti password.
+- Tampilan responsif dan dukungan instalasi PWA.
+
+## A. Siapkan Google Spreadsheet
+1. Buat Spreadsheet baru, misalnya `Database Absensi Madin Ta’limut Taqwa`.
+2. Buka **Extensions > Apps Script**.
+3. Ganti isi `Code.gs` dengan file `Code.gs` dari paket ini.
+4. Simpan, pilih fungsi `setupAbsensi`, lalu klik **Run** dan setujui izin.
+5. Kembali ke Spreadsheet. Sheet `KELAS`, `SANTRI`, `ABSENSI`, `PENGGUNA` dibuat otomatis.
+
+### Isi data kelas dan santri
+Sheet `KELAS` dibuat berisi ULA1, ULA2, ULA3 dengan `nama_kelas` "Kelas 1", "Kelas 2", "Kelas 3". Jika Spreadsheet Anda sudah dibuat sebelumnya dengan nama "Ula 1" dst., ubah kolom `nama_kelas` secara manual agar pesan WhatsApp menampilkan "KELAS 1". Jangan mengubah kode kelas kecuali juga menyesuaikan penugasan guru.
+
+Isi sheet `SANTRI` mulai baris 2:
+| santri_id | nis | nama_santri | kelas_id | aktif |
+|---|---|---|---|---|
+| S001 | 001 | Ahmad | ULA1 | TRUE |
+| S002 | 002 | Fatimah | ULA1 | TRUE |
+| S003 | 003 | Ali | ULA2 | TRUE |
+
+`santri_id` harus unik. `aktif` isi TRUE/FALSE. `kelas_id` harus ULA1, ULA2, atau ULA3.
+
+## B. Deploy backend Apps Script
+1. Di Apps Script klik **Deploy > New deployment**.
+2. Pilih tipe **Web app**.
+3. **Execute as:** Me.
+4. **Who has access:** Anyone (atau opsi yang sesuai kebijakan akun Google Anda).
+5. Klik Deploy, selesaikan otorisasi, lalu salin URL yang berakhiran `/exec`.
+
+> Backend ini menerima permintaan JSONP dari GitHub Pages. URL Web App adalah alamat API, bukan URL halaman aplikasi.
+
+## C. Siapkan akun guru
+Akun awal:
+- Username: `admin`
+- Password: `GantiSaya123!`
+
+Segera login lalu gunakan menu **Ganti password**.
+
+Untuk membuat akun guru, dari editor Apps Script jalankan fungsi `buatAkunGuru` dengan parameter. Cara termudah, tambahkan fungsi sementara berikut di bawah Code.gs, sesuaikan datanya, lalu jalankan:
+```javascript
+function buatGuruContoh() {
+  buatAkunGuru('guru1', 'PasswordGuru123', 'Nama Guru', 'ULA1');
+}
+```
+Untuk guru yang mengajar lebih dari satu kelas, isi misalnya `'ULA1,ULA2'`.
+Hapus fungsi sementara setelah akun dibuat. Akun dapat dinonaktifkan dengan mengubah kolom `aktif` menjadi FALSE pada sheet `PENGGUNA`.
+
+Kolom `role`:
+- `admin`: akses semua kelas.
+- `guru`: hanya kelas yang tercantum pada `kelas_ids`.
+
+## D. Deploy frontend ke GitHub Pages
+1. Buat repository GitHub, misalnya `absensi-santri-madin`.
+2. Upload `index.html`, `styles.css`, `app.js`, `manifest.webmanifest`, dan `sw.js` ke root repository.
+3. Buka `app.js`, ganti:
+```javascript
+const API_URL = "PASTE_URL_WEB_APP_APPS_SCRIPT_DI_SINI";
+```
+dengan URL `/exec` dari deployment Apps Script.
+4. Commit perubahan.
+5. Repository > **Settings > Pages**.
+6. Pilih **Deploy from a branch**, branch `main`, folder `/ (root)`, lalu Save.
+7. Buka URL GitHub Pages yang diberikan.
+
+## E. Catatan keamanan dan operasional
+- Spreadsheet jangan dibagikan publik. Hanya pemilik/admin yang perlu akses ke database.
+- URL Apps Script memang ada di frontend; keamanan data bergantung pada autentikasi token dan pemeriksaan hak akses di backend.
+- Sesi login disimpan sementara di CacheService selama maksimal 6 jam; setelah kedaluwarsa pengguna login kembali.
+- Jangan menghapus atau mengganti header kolom.
+- Backup Spreadsheet secara berkala.
+- Untuk penggunaan produksi, batasi akses Web App sesuai kebijakan organisasi dan uji dengan akun guru sebelum digunakan seluruhnya.
+- PWA membutuhkan HTTPS; GitHub Pages sudah menggunakan HTTPS.
+
+## Struktur file
+- `Code.gs` — backend dan fungsi setup.
+- `index.html` — antarmuka.
+- `styles.css` — desain responsif.
+- `app.js` — logika frontend/API.
+- `manifest.webmanifest` — metadata PWA.
+- `sw.js` — cache aset frontend.
+- `icon-192.png`, `icon-512.png` — ikon instalasi PWA.
+
+## Catatan pembaruan
+- Backend (`Code.gs`) hanya berubah pada nama dan nama kelas default; ikon PWA (`icon-192.png`, `icon-512.png`) masih ikon lama, ganti jika perlu.
+- Jika sebelumnya sudah dipasang, deploy ulang frontend. Versi cache service worker sudah dinaikkan agar pembaruan termuat.
+
+## Alur absensi
+1. Pilih kelas (bisa lebih dari satu) dengan centang.
+2. Centang santri yang **hadir**. Santri yang tidak dicentang otomatis tercatat **Alpa** (bisa diubah ke Sakit/Izin lewat tombol S/I/A yang muncul di baris santri).
+3. Simpan absensi.
+4. Bagikan Rekap WhatsApp. Hanya kelas yang dicentang yang masuk ke pesan.

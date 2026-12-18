@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#173b70">
+  <meta name="description" content="Aplikasi Absensi Santri Madin Ta’limut Taqwa">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+  <title>Absensi Santri Madin Ta’limut Taqwa</title>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="topbar">
+      <div class="brand-mark">TT</div>
+      <div class="brand-copy"><strong>ABSENSI SANTRI</strong><small>MADIN TA’LIMUT TAQWA</small></div>
+      <button id="logoutBtn" class="icon-button hidden" aria-label="Keluar">↪</button>
+    </header>
+
+    <main>
+      <section id="loginView" class="login-wrap">
+        <div class="login-card">
+          <div class="login-emblem">TT</div>
+          <p class="eyebrow">MADRASAH DINIYAH</p>
+          <h1>Absensi Santri</h1>
+          <p class="muted">Madin Ta’limut Taqwa</p>
+          <p class="muted">Silakan masuk menggunakan akun guru.</p>
+          <form id="loginForm">
+            <label>Username<input id="username" autocomplete="username" required placeholder="Masukkan username"></label>
+            <label>Password<input id="password" type="password" autocomplete="current-password" required placeholder="Masukkan password"></label>
+            <button class="primary full" type="submit">Masuk</button>
+            <p id="loginError" class="error" role="alert"></p>
+          </form>
+        </div>
+      </section>
+
+      <section id="mainView" class="hidden">
+        <div class="welcome-row">
+          <div><p class="eyebrow">PANEL ABSENSI</p><h1 id="greeting">Selamat datang</h1><p id="userMeta" class="muted"></p></div>
+          <div class="today-chip" id="todayLabel"></div>
+        </div>
+
+        <div class="stats-grid">
+          <article class="stat-card"><span>Hadir</span><strong id="countH">0</strong></article>
+          <article class="stat-card"><span>Sakit</span><strong id="countS">0</strong></article>
+          <article class="stat-card"><span>Izin</span><strong id="countI">0</strong></article>
+          <article class="stat-card"><span>Alpa</span><strong id="countA">0</strong></article>
+        </div>
+
+        <section class="panel">
+          <div class="section-heading"><div><p class="eyebrow">PENCATATAN</p><h2>Absensi Harian</h2></div><span class="live-dot">● Aktif</span></div>
+          <div class="class-picker-wrap">
+            <span class="field-label">Pilih kelas (bisa lebih dari satu)</span>
+            <div id="classPicker" class="class-picker"></div>
+          </div>
+          <div class="filter-grid single">
+            <label>Tanggal<input id="dateSelect" type="date"></label>
+          </div>
+          <div class="toolbar">
+            <input id="studentSearch" class="search" type="search" placeholder="Cari nama santri...">
+            <button id="allPresentBtn" class="soft-button">✓ Hadir semua</button>
+          </div>
+          <div class="legend">
+            <span><b class="legend-dot h"></b>Dicentang = Hadir</span><span><b class="legend-dot a"></b>Tidak dicentang = Alpa</span><span><b class="legend-dot s"></b>Sakit</span>
+            <span><b class="legend-dot i"></b>Izin</span>
+          </div>
+          <div id="studentList" class="student-list"><div class="empty">Centang minimal satu kelas untuk memuat santri.</div></div>
+          <div class="save-bar">
+            <div><strong id="totalStudents">0 santri</strong><small id="saveHint">Periksa kembali sebelum menyimpan.</small></div>
+            <button id="saveBtn" class="primary">Simpan absensi</button>
+          </div>
+          <button id="shareBtn" class="wa-button hidden" type="button">📲 Bagikan Rekap WhatsApp</button>
+          <p id="appMessage" class="message" role="status"></p>
+        </section>
+
+        <section class="panel report-panel">
+          <div class="section-heading"><div><p class="eyebrow">MONITORING</p><h2>Rekap Bulanan</h2></div></div>
+          <div class="filter-grid">
+            <label>Bulan<input id="monthSelect" type="month"></label>
+            <button id="loadReportBtn" class="soft-button report-button">Tampilkan rekap</button>
+          </div>
+          <div id="reportArea" class="report-area"><p class="muted">Pilih bulan untuk melihat rekap kehadiran.</p></div>
+        </section>
+
+        <section class="panel password-panel">
+          <details><summary>Ganti password</summary>
+            <form id="passwordForm" class="password-form">
+              <label>Password lama<input id="oldPassword" type="password" required></label>
+              <label>Password baru<input id="newPassword" type="password" minlength="8" required></label>
+              <button class="soft-button" type="submit">Ubah password</button>
+            </form>
+          </details>
+        </section>
+      </section>
+    </main>
+    <footer>Madrasah Diniyah Ta’limut Taqwa <span>•</span> Sistem Absensi Santri</footer>
+  </div>
+  <div id="loading" class="loading hidden"><div class="spinner"></div><span>Memproses...</span></div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,249 @@
+// Ganti dengan URL Web App Google Apps Script yang berakhiran /exec.
+const API_URL = "https://script.google.com/macros/s/AKfycbwxl_ZvbNtBuoHPGS72bJxCq8QOm3cDV_x8Xhopq4KNRKvlC7XI75Gr2_8vIV5wZXEk/exec";
+
+const state = { token: sessionStorage.getItem("absensi_token") || "", user: null, classes: [], selected: new Set(), students: [], records: {}, date: localDate(), saved: false };
+const CLASS_ICONS = ["📘","📗","📙","📕","📒"];
+const CHUNK_SIZE = 25;
+const $ = id => document.getElementById(id);
+const statuses = ["H", "S", "I", "A"];
+
+function localDate() {
+  const d = new Date();
+  return [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
+}
+function localMonth() { return state.date.slice(0,7); }
+function longDate(d) { return new Intl.DateTimeFormat("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date(d+"T00:00:00")); }
+function shortDate(d) { return new Intl.DateTimeFormat("id-ID",{weekday:"short",day:"numeric",month:"short",year:"numeric"}).format(new Date(d+"T00:00:00")); }
+function selectedClasses() { return state.classes.filter(c => state.selected.has(c.kelas_id)); }
+function classById(id) { return state.classes.find(c => c.kelas_id === id); }
+function classIcon(id) { const i = state.classes.findIndex(c => c.kelas_id === id); return CLASS_ICONS[(i < 0 ? 0 : i) % CLASS_ICONS.length]; }
+function escapeHtml(v) { return String(v ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
+function showLoading(on) { $("loading").classList.toggle("hidden", !on); }
+function message(text, error=false) { $("appMessage").textContent = text; $("appMessage").classList.toggle("error", error); }
+function api(payload) {
+  return new Promise((resolve, reject) => {
+    if (!API_URL || API_URL.includes("PASTE_URL")) return reject(new Error("URL Apps Script belum dipasang di app.js."));
+    const callback = "absensiCb_" + Date.now() + "_" + Math.floor(Math.random()*100000);
+    const script = document.createElement("script");
+    const timer = setTimeout(() => finish(new Error("Koneksi timeout. Periksa URL dan deployment Apps Script.")), 20000);
+    function finish(err, data) {
+      clearTimeout(timer); delete window[callback]; script.remove();
+      err ? reject(err) : resolve(data);
+    }
+    window[callback] = data => finish(null, data);
+    const encoded = encodeURIComponent(JSON.stringify(payload));
+    script.src = API_URL + "?callback=" + callback + "&payload=" + encoded;
+    script.onerror = () => finish(new Error("Tidak dapat menghubungi server. Periksa URL deployment."));
+    document.body.appendChild(script);
+  });
+}
+async function call(payload) {
+  const result = await api({...payload, token: state.token});
+  if (!result.ok) {
+    if ((result.error || "").toLowerCase().includes("sesi")) logout(false);
+    throw new Error(result.error || "Terjadi kesalahan.");
+  }
+  return result;
+}
+
+$("loginForm").addEventListener("submit", async e => {
+  e.preventDefault(); $("loginError").textContent = ""; showLoading(true);
+  try {
+    const result = await api({action:"login", username:$("username").value.trim(), password:$("password").value});
+    if (!result.ok) throw new Error(result.error || "Login gagal.");
+    state.token = result.token; state.user = result.user; sessionStorage.setItem("absensi_token", state.token);
+    await initializeApp();
+  } catch(err) { $("loginError").textContent = err.message; }
+  finally { showLoading(false); }
+});
+$("logoutBtn").addEventListener("click", () => logout(true));
+function logout(clear=true) {
+  if (clear) sessionStorage.removeItem("absensi_token");
+  state.token = ""; state.user = null;
+  $("mainView").classList.add("hidden"); $("loginView").classList.remove("hidden"); $("logoutBtn").classList.add("hidden");
+}
+async function initializeApp() {
+  const me = await call({action:"me"});
+  state.user = me.user;
+  const cls = await call({action:"classes"});
+  state.classes = cls.classes;
+  if (!state.classes.length) throw new Error("Belum ada kelas yang ditugaskan untuk akun ini.");
+  $("loginView").classList.add("hidden"); $("mainView").classList.remove("hidden"); $("logoutBtn").classList.remove("hidden");
+  $("greeting").textContent = "Assalamu'alaikum, " + state.user.nama;
+  $("userMeta").textContent = state.user.role === "admin" ? "Administrator • Semua kelas" : "Guru • " + state.classes.map(c=>c.nama_kelas).join(", ");
+  state.selected = new Set(state.classes.map(c => c.kelas_id));
+  renderClassPicker();
+  $("dateSelect").value = state.date; $("monthSelect").value = localMonth();
+  $("todayLabel").textContent = shortDate(state.date);
+  await loadClassDay();
+}
+function renderClassPicker() {
+  $("classPicker").innerHTML = state.classes.map(c => {
+    const on = state.selected.has(c.kelas_id);
+    return `<label class="class-chip ${on ? "on" : ""}"><input type="checkbox" value="${escapeHtml(c.kelas_id)}" ${on ? "checked" : ""}>${classIcon(c.kelas_id)} ${escapeHtml(c.nama_kelas)}</label>`;
+  }).join("");
+  $("classPicker").querySelectorAll("input").forEach(cb => cb.addEventListener("change", async () => {
+    cb.checked ? state.selected.add(cb.value) : state.selected.delete(cb.value);
+    renderClassPicker();
+    await loadClassDay();
+  }));
+}
+$("dateSelect").addEventListener("change", async e => { state.date=e.target.value || localDate(); $("monthSelect").value=localMonth(); await loadClassDay(); });
+$("studentSearch").addEventListener("input", renderStudents);
+$("allPresentBtn").addEventListener("click", () => {
+  state.students.forEach(s => state.records[s.santri_id] = {status:"H", catatan: state.records[s.santri_id]?.catatan || ""});
+  markDirty(); renderStudents(); updateStats();
+});
+$("saveBtn").addEventListener("click", saveAttendance);
+$("shareBtn").addEventListener("click", shareWhatsApp);
+$("loadReportBtn").addEventListener("click", loadReport);
+function markDirty() { state.saved = false; $("shareBtn").classList.add("hidden"); }
+
+async function loadClassDay() {
+  message(""); markDirty();
+  const classes = selectedClasses();
+  if (!classes.length) {
+    state.students = []; state.records = {};
+    renderStudents(); updateStats();
+    $("totalStudents").textContent = "0 santri"; $("saveHint").textContent = "Centang minimal satu kelas.";
+    return;
+  }
+  showLoading(true);
+  try {
+    const results = await Promise.all(classes.map(c => Promise.all([
+      call({action:"students", kelas_id:c.kelas_id}),
+      call({action:"attendance", kelas_id:c.kelas_id, tanggal:state.date})
+    ])));
+    state.students = []; state.records = {};
+    let existing = 0;
+    results.forEach(([st, att], i) => {
+      st.students.forEach(s => { state.students.push({...s, kelas_id: classes[i].kelas_id}); state.records[s.santri_id] = {status:"A", catatan:""}; });
+      att.records.forEach(r => { if (state.records[r.santri_id]) { state.records[r.santri_id] = {status:r.status, catatan:r.catatan||""}; existing++; } });
+    });
+    renderStudents(); updateStats();
+    $("todayLabel").textContent = shortDate(state.date);
+    $("totalStudents").textContent = state.students.length + " santri • " + classes.length + " kelas";
+    $("saveHint").textContent = state.students.length ? "Centang santri yang hadir. Yang tidak dicentang otomatis Alpa." : "Belum ada data santri di kelas terpilih.";
+    if (existing) { state.saved = true; $("shareBtn").classList.remove("hidden"); }
+  } catch(err) { message(err.message, true); }
+  finally { showLoading(false); }
+}
+function renderStudents() {
+  const q = $("studentSearch").value.toLowerCase().trim();
+  const classes = selectedClasses();
+  if (!classes.length) { $("studentList").innerHTML = '<div class="empty">Centang minimal satu kelas untuk memuat santri.</div>'; return; }
+  if (!state.students.length) { $("studentList").innerHTML = '<div class="empty">Belum ada data santri. Tambahkan melalui Spreadsheet.</div>'; return; }
+  let html = "";
+  classes.forEach(c => {
+    const all = state.students.filter(s => s.kelas_id === c.kelas_id);
+    const list = all.filter(s => s.nama_santri.toLowerCase().includes(q) || s.nis.toLowerCase().includes(q));
+    if (!list.length) return;
+    html += `<div class="class-head"><span>${classIcon(c.kelas_id)} ${escapeHtml(c.nama_kelas)}</span><small>${all.length} santri</small></div>`;
+    html += list.map((s, index) => {
+      const current = state.records[s.santri_id]?.status || "A";
+      const hadir = current === "H";
+      const alt = hadir ? "" : `<div class="status-group" aria-label="Alasan tidak hadir ${escapeHtml(s.nama_santri)}">${["S","I","A"].map(st=>`<button type="button" class="status-btn ${current===st?"selected":""}" data-id="${escapeHtml(s.santri_id)}" data-status="${st}" title="${statusName(st)}">${st}</button>`).join("")}</div>`;
+      return `<div class="student-row ${hadir ? "is-hadir" : ""}"><label class="check-row"><input type="checkbox" class="hadir-check" data-id="${escapeHtml(s.santri_id)}" ${hadir ? "checked" : ""}><span><span class="student-name">${index+1}. ${escapeHtml(s.nama_santri)}</span><small class="student-nis"><span class="class-badge">${escapeHtml(c.nama_kelas)}</span>${s.nis ? "NIS: "+escapeHtml(s.nis) : ""}${hadir ? "" : " • "+statusName(current)}</small></span></label>${alt}</div>`;
+    }).join("");
+  });
+  $("studentList").innerHTML = html || '<div class="empty">Santri tidak ditemukan.</div>';
+  $("studentList").querySelectorAll(".hadir-check").forEach(cb => cb.addEventListener("change", () => {
+    state.records[cb.dataset.id] = {...(state.records[cb.dataset.id]||{}), status: cb.checked ? "H" : "A"};
+    markDirty(); renderStudents(); updateStats();
+  }));
+  $("studentList").querySelectorAll(".status-btn").forEach(btn => btn.addEventListener("click", () => {
+    state.records[btn.dataset.id] = {...(state.records[btn.dataset.id]||{}), status: btn.dataset.status};
+    markDirty(); renderStudents(); updateStats();
+  }));
+}
+function statusName(s) { return ({H:"Hadir",S:"Sakit",I:"Izin",A:"Alpa"})[s] || ""; }
+function updateStats() {
+  const counts={H:0,S:0,I:0,A:0};
+  Object.values(state.records).forEach(r=>{if(counts[r.status]!==undefined)counts[r.status]++;});
+  $("countH").textContent=counts.H; $("countS").textContent=counts.S; $("countI").textContent=counts.I; $("countA").textContent=counts.A;
+}
+async function saveAttendance() {
+  if (!state.students.length) { message("Pilih kelas yang memiliki santri terlebih dahulu.", true); return; }
+  const filled = state.students;
+  const notPresent = filled.filter(s => state.records[s.santri_id]?.status !== "H").length;
+  if (!confirm(`${filled.length - notPresent} santri hadir. ${notPresent} santri tidak dicentang dan dicatat tidak hadir (Alpa/Sakit/Izin). Simpan?`)) return;
+  showLoading(true); $("saveBtn").disabled=true; message("");
+  let total = 0, current = "";
+  try {
+    for (const c of selectedClasses()) {
+      current = c.nama_kelas;
+      const records = filled.filter(s => s.kelas_id === c.kelas_id).map(s => ({
+        santri_id:s.santri_id, status:state.records[s.santri_id].status, catatan:state.records[s.santri_id].catatan||""
+      }));
+      for (let i = 0; i < records.length; i += CHUNK_SIZE) {
+        const r = await call({action:"saveAttendance", kelas_id:c.kelas_id, tanggal:state.date, records:records.slice(i, i+CHUNK_SIZE)});
+        total += r.saved || 0;
+      }
+    }
+    state.saved = true;
+    $("shareBtn").classList.remove("hidden");
+    message(`${total} data absensi dari ${selectedClasses().length} kelas berhasil disimpan. Silakan bagikan rekap ke WhatsApp.`);
+  } catch(err) { message((current ? `Gagal menyimpan ${current}: ` : "") + err.message, true); }
+  finally { showLoading(false); $("saveBtn").disabled=false; }
+}
+
+function buildWhatsAppText() {
+  const names = (kelasId, status) => {
+    const list = state.students.filter(s => s.kelas_id === kelasId && state.records[s.santri_id]?.status === status).map(s => s.nama_santri);
+    return list.length ? list.join(", ") : "-";
+  };
+  const blocks = selectedClasses().map(c => {
+    const lines = [
+      `*${classIcon(c.kelas_id)} ${c.nama_kelas.toUpperCase()}*`,
+      `✅ Hadir: ${names(c.kelas_id,"H")}`,
+      `🤒 Sakit: ${names(c.kelas_id,"S")}`,
+      `📝 Izin: ${names(c.kelas_id,"I")}`,
+      `❌ Alpa: ${names(c.kelas_id,"A")}`
+    ];
+    return lines.join("\n");
+  });
+  return [
+    "*REKAP ABSENSI MADIN TA'LIMUT TAQWA*",
+    "📅 " + longDate(state.date),
+    "",
+    blocks.join("\n\n"),
+    "",
+    "*Rekap ini dibuat dari aplikasi Absensi Madin Ta'limut Taqwa.*"
+  ].join("\n");
+}
+function shareWhatsApp() {
+  if (!state.saved) { message("Simpan absensi terlebih dahulu sebelum membagikan rekap.", true); return; }
+  window.open("https://wa.me/?text=" + encodeURIComponent(buildWhatsAppText()), "_blank", "noopener");
+}
+
+async function loadReport() {
+  const bulan=$("monthSelect").value;
+  const classes = selectedClasses();
+  if(!bulan) return;
+  if(!classes.length) { $("reportArea").innerHTML='<p class="muted">Centang minimal satu kelas.</p>'; return; }
+  showLoading(true);
+  try {
+    const results = await Promise.all(classes.map(c => call({action:"report",kelas_id:c.kelas_id,bulan})));
+    $("reportArea").innerHTML = results.map((res, i) => {
+      const rows = res.report;
+      const title = `<p class="report-class">${classIcon(classes[i].kelas_id)} ${escapeHtml(classes[i].nama_kelas)}</p>`;
+      if(!rows.length) return title + '<p class="muted">Belum ada data santri.</p>';
+      return title + `<table class="report-table"><thead><tr><th>Nama Santri</th><th>H</th><th>S</th><th>I</th><th>A</th><th>Total</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${escapeHtml(r.nama_santri)}</td><td>${r.H}</td><td>${r.S}</td><td>${r.I}</td><td>${r.A}</td><td><b>${r.H+r.S+r.I+r.A}</b></td></tr>`).join("")}</tbody></table>`;
+    }).join("");
+  } catch(err) { $("reportArea").textContent=err.message; }
+  finally { showLoading(false); }
+}
+$("passwordForm").addEventListener("submit", async e=>{
+  e.preventDefault(); showLoading(true);
+  try {
+    const result=await call({action:"changePassword",old_password:$("oldPassword").value,new_password:$("newPassword").value});
+    alert(result.message); $("passwordForm").reset();
+  } catch(err) { alert(err.message); }
+  finally { showLoading(false); }
+});
+
+if ("serviceWorker" in navigator) window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+if (state.token) {
+  showLoading(true);
+  initializeApp().catch(err=>{logout(false); $("loginError").textContent=err.message;}).finally(()=>showLoading(false));
+}
