@@ -71,7 +71,7 @@ async function initializeApp() {
   $("loginView").classList.add("hidden"); $("mainView").classList.remove("hidden"); $("logoutBtn").classList.remove("hidden");
   $("greeting").textContent = "Assalamu'alaikum, " + state.user.nama;
   $("userMeta").textContent = state.user.role === "admin" ? "Administrator • Semua kelas" : "Guru • " + state.classes.map(c=>c.nama_kelas).join(", ");
-  state.selected = new Set(state.classes.map(c => c.kelas_id));
+  state.selected = new Set(); // default kosong: guru memilih kelas sendiri
   renderClassPicker();
   $("dateSelect").value = state.date; $("monthSelect").value = localMonth();
   $("todayLabel").textContent = shortDate(state.date);
