@@ -19,7 +19,7 @@ Aplikasi web responsif/PWA dengan frontend GitHub Pages, backend Google Apps Scr
 ## A. Siapkan Google Spreadsheet
 1. Buat Spreadsheet baru, misalnya `Database Absensi Madin Ta’limut Taqwa`.
 2. Buka **Extensions > Apps Script**.
-3. Ganti isi `Code.gs` dengan file `Code.gs` dari paket ini.
+3. Ganti isi `Code.gs` dengan file `backend/Code.gs` dari paket ini.
 4. Simpan, pilih fungsi `setupAbsensi`, lalu klik **Run** dan setujui izin.
 5. Kembali ke Spreadsheet. Sheet `KELAS`, `SANTRI`, `ABSENSI`, `PENGGUNA` dibuat otomatis.
 
@@ -87,7 +87,9 @@ dengan URL `/exec` dari deployment Apps Script.
 - PWA membutuhkan HTTPS; GitHub Pages sudah menggunakan HTTPS.
 
 ## Struktur file
-- `Code.gs` — backend dan fungsi setup.
+- `backend/Code.gs` — backend dan fungsi setup (bisa di-deploy otomatis, lihat `PANDUAN-DEPLOY-GITHUB.md`).
+- `backend/appsscript.json` — manifest Apps Script.
+- `.github/workflows/deploy-apps-script.yml` — deploy otomatis Code.gs ke Apps Script.
 - `index.html` — antarmuka.
 - `styles.css` — desain responsif.
 - `app.js` — logika frontend/API.
@@ -124,3 +126,4 @@ dengan URL `/exec` dari deployment Apps Script.
 
 ## Catatan versi
 - 1.1.0: sesi login 60 hari + perpanjang otomatis, keterangan versi, service worker network-first, default kelas/santri tidak tercentang.
+- 1.1.1: perbaikan bug — absensi yang sudah disimpan kini dimuat kembali untuk diedit (sebelumnya kosong), rekap bulanan ikut diperbaiki. Perlu deploy ulang Code.gs.
