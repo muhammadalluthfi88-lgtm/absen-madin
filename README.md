@@ -110,3 +110,8 @@ dengan URL `/exec` dari deployment Apps Script.
 - Chrome Android (84+) dan Chrome/Edge desktop (140+) dicek langsung lewat `navigator.getInstalledRelatedApps()`, memakai `related_applications` di `manifest.webmanifest`. Jika sudah terpasang, popup tidak muncul walau dibuka dari tab browser.
 - iPhone (Safari) dan Firefox tidak mendukung pengecekan ini, jadi popup petunjuk tetap muncul di tab browser dan tidak muncul saat dibuka dari ikon layar utama.
 - Untuk Chrome/Edge desktop, `related_applications` perlu `id` berisi alamat lengkap aplikasi, misalnya `"id": "https://namaanda.github.io/"`. Android tidak memerlukannya.
+
+## Sesi login
+- Login berlaku **30 hari** (`SESSION_SECONDS` di `Code.gs`) dan tersimpan di perangkat, jadi guru tidak perlu login ulang setiap membuka aplikasi.
+- Sesi otomatis tidak berlaku jika akun dinonaktifkan (kolom `aktif`) atau password diganti. Tombol Keluar menghapus sesi di perangkat tersebut.
+- Setelah `Code.gs` ini dipasang, semua guru perlu login sekali lagi.

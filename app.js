@@ -1,7 +1,13 @@
 // Ganti dengan URL Web App Google Apps Script yang berakhiran /exec.
-const API_URL = "https://script.google.com/macros/s/AKfycbwxl_ZvbNtBuoHPGS72bJxCq8QOm3cDV_x8Xhopq4KNRKvlC7XI75Gr2_8vIV5wZXEk/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbyPFaOTmC2tHAnYbhYhUj6weuT49gQJG4MjNclpsqH9BHwmgvSVoC81-qzsWIUfiIII/exec";
 
-const state = { token: sessionStorage.getItem("absensi_token") || "", user: null, classes: [], selected: new Set(), students: [], records: {}, date: localDate(), saved: false };
+// Token login disimpan di perangkat (berlaku 30 hari, diatur di Code.gs).
+const store = {
+  get() { try { return localStorage.getItem("absensi_token"); } catch (_) { return ""; } },
+  set(v) { try { localStorage.setItem("absensi_token", v); } catch (_) {} },
+  clear() { try { localStorage.removeItem("absensi_token"); sessionStorage.removeItem("absensi_token"); } catch (_) {} }
+};
+const state = { token: store.get() || "", user: null, classes: [], selected: new Set(), students: [], records: {}, date: localDate(), saved: false };
 const CLASS_ICONS = ["📘","📗","📙","📕","📒"];
 const CHUNK_SIZE = 25;
 const $ = id => document.getElementById(id);
@@ -40,7 +46,7 @@ function api(payload) {
 async function call(payload) {
   const result = await api({...payload, token: state.token});
   if (!result.ok) {
-    if ((result.error || "").toLowerCase().includes("sesi")) logout(false);
+    if ((result.error || "").toLowerCase().includes("sesi")) logout(true);
     throw new Error(result.error || "Terjadi kesalahan.");
   }
   return result;
@@ -51,14 +57,14 @@ $("loginForm").addEventListener("submit", async e => {
   try {
     const result = await api({action:"login", username:$("username").value.trim(), password:$("password").value});
     if (!result.ok) throw new Error(result.error || "Login gagal.");
-    state.token = result.token; state.user = result.user; sessionStorage.setItem("absensi_token", state.token);
+    state.token = result.token; state.user = result.user; store.set(state.token);
     await initializeApp();
   } catch(err) { $("loginError").textContent = err.message; }
   finally { showLoading(false); }
 });
 $("logoutBtn").addEventListener("click", () => logout(true));
 function logout(clear=true) {
-  if (clear) sessionStorage.removeItem("absensi_token");
+  if (clear) store.clear();
   state.token = ""; state.user = null;
   $("mainView").classList.add("hidden"); $("loginView").classList.remove("hidden"); $("logoutBtn").classList.add("hidden");
 }
@@ -71,7 +77,7 @@ async function initializeApp() {
   $("loginView").classList.add("hidden"); $("mainView").classList.remove("hidden"); $("logoutBtn").classList.remove("hidden");
   $("greeting").textContent = "Assalamu'alaikum, " + state.user.nama;
   $("userMeta").textContent = state.user.role === "admin" ? "Administrator • Semua kelas" : "Guru • " + state.classes.map(c=>c.nama_kelas).join(", ");
-  state.selected = new Set(state.classes.map(c => c.kelas_id));
+  state.selected = new Set(); // default kosong: guru memilih kelas sendiri
   renderClassPicker();
   $("dateSelect").value = state.date; $("monthSelect").value = localMonth();
   $("todayLabel").textContent = shortDate(state.date);
@@ -206,9 +212,7 @@ function buildWhatsAppText() {
     "*REKAP ABSENSI MADIN TA'LIMUT TAQWA*",
     "📅 " + longDate(state.date),
     "",
-    blocks.join("\n\n"),
-    "",
-    "*Rekap ini dibuat dari aplikasi Absensi Madin Ta'limut Taqwa.*"
+    blocks.join("\n\n")
   ].join("\n");
 }
 function shareWhatsApp() {
@@ -237,6 +241,7 @@ $("passwordForm").addEventListener("submit", async e=>{
   e.preventDefault(); showLoading(true);
   try {
     const result=await call({action:"changePassword",old_password:$("oldPassword").value,new_password:$("newPassword").value});
+    if (result.token) { state.token = result.token; store.set(result.token); }
     alert(result.message); $("passwordForm").reset();
   } catch(err) { alert(err.message); }
   finally { showLoading(false); }

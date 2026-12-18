@@ -21,7 +21,7 @@ const APP = {
     ABSENSI: 'ABSENSI',
     PENGGUNA: 'PENGGUNA'
   },
-  SESSION_SECONDS: 21600,
+  SESSION_SECONDS: 2592000, // 30 hari
   DEFAULT_ADMIN: { username: 'admin', password: 'GantiSaya123!' }
 };
 
@@ -117,34 +117,63 @@ function login_(p) {
     return { ok: false, error: 'Username atau password salah.' };
   }
 
-  const token = Utilities.getUuid() + Utilities.getUuid();
-  CacheService.getScriptCache().put('session_' + token, JSON.stringify({
-    username: found.username,
-    nama: found.nama,
-    role: found.role,
-    kelas_ids: String(found.kelas_ids || '')
-  }), APP.SESSION_SECONDS);
+  return { ok: true, token: makeToken_(found), user: publicUser_(found) };
+}
 
-  return { ok: true, token: token, user: publicUser_(found) };
+// Token sesi bertanda tangan (HMAC), tidak disimpan di cache, sehingga bisa berlaku 30 hari.
+// Token otomatis tidak berlaku jika akun dinonaktifkan atau password diganti.
+function tokenSecret_() {
+  const props = PropertiesService.getScriptProperties();
+  let s = props.getProperty('TOKEN_SECRET');
+  if (!s) {
+    s = Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid();
+    props.setProperty('TOKEN_SECRET', s);
+  }
+  return s;
+}
+function sign_(data) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(String(data), tokenSecret_()));
+}
+function makeToken_(row) {
+  const exp = Math.floor(Date.now() / 1000) + APP.SESSION_SECONDS;
+  const pwTag = sign_('pw|' + String(row.password_hash)).slice(0, 16);
+  const data = [String(row.username).toLowerCase(), exp, pwTag].join('|');
+  const body = Utilities.base64EncodeWebSafe(Utilities.newBlob(data).getBytes());
+  return body + '.' + sign_(body);
 }
 
 function authorize_(token) {
   if (!token) return null;
-  const raw = CacheService.getScriptCache().get('session_' + String(token));
-  if (!raw) return null;
-  try { return JSON.parse(raw); } catch (_) { return null; }
+  const parts = String(token).split('.');
+  if (parts.length !== 2 || sign_(parts[0]) !== parts[1]) return null;
+  let data;
+  try {
+    data = Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString();
+  } catch (_) { return null; }
+  const f = data.split('|');
+  if (f.length !== 3 || !(Number(f[1]) > Date.now() / 1000)) return null;
+  const found = readObjects_(APP.SHEETS.PENGGUNA)
+    .find(r => String(r.username).toLowerCase() === f[0] && truthy_(r.aktif));
+  if (!found) return null;
+  if (sign_('pw|' + String(found.password_hash)).slice(0, 16) !== f[2]) return null;
+  return {
+    username: found.username,
+    nama: found.nama,
+    role: found.role,
+    kelas_ids: String(found.kelas_ids || '')
+  };
 }
 
 function students_(user, p) {
   const kelasId = String(p.kelas_id || '');
   if (!canAccessClass_(user, kelasId)) return { ok: false, error: 'Tidak memiliki akses ke kelas ini.' };
   const students = readObjects_(APP.SHEETS.SANTRI)
-    .filter(r => truthy_(r.aktif) && String(r.kelas_id) === kelasId)
+    .filter(r => truthy_(r.aktif) && String(r.kelas_id).trim() === kelasId)
     .map(r => ({
       santri_id: String(r.santri_id),
       nis: String(r.nis || ''),
-      nama_santri: String(r.nama_santri || ''),
-      kelas_id: String(r.kelas_id)
+      nama_santri: String(r.nama_santri || '').trim(),
+      kelas_id: String(r.kelas_id).trim()
     }))
     .sort((a, b) => a.nama_santri.localeCompare(b.nama_santri, 'id'));
   return { ok: true, students: students };
@@ -250,9 +279,11 @@ function changePassword_(user, p) {
         return { ok: false, error: 'Password lama tidak sesuai.' };
       }
       const newSalt = Utilities.getUuid().replace(/-/g, '');
-      sh.getRange(i + 1, ix.password_hash + 1).setValue(hashPassword_(newPassword, newSalt));
+      const newHash = hashPassword_(newPassword, newSalt);
+      sh.getRange(i + 1, ix.password_hash + 1).setValue(newHash);
       sh.getRange(i + 1, ix.salt + 1).setValue(newSalt);
-      return { ok: true, message: 'Password berhasil diubah.' };
+      const newToken = makeToken_({ username: data[i][ix.username], password_hash: newHash });
+      return { ok: true, message: 'Password berhasil diubah.', token: newToken };
     }
   }
   return { ok: false, error: 'Pengguna tidak ditemukan.' };
@@ -303,7 +334,8 @@ function hashPassword_(password, salt) {
   return bytes.map(b => ('0' + ((b + 256) % 256).toString(16)).slice(-2)).join('');
 }
 function truthy_(v) {
-  return v === true || String(v).toLowerCase() === 'true' || String(v) === '1' || String(v).toLowerCase() === 'ya';
+  const s = String(v).trim().toLowerCase();
+  return v === true || ['true', '1', 'ya', 'y', 'yes', 'aktif'].includes(s);
 }
 function validDate_(s) {
   const value = String(s || '');
