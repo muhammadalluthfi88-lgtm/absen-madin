@@ -1,5 +1,5 @@
 // Ganti dengan URL Web App Google Apps Script yang berakhiran /exec.
-const API_URL = "https://script.google.com/macros/s/AKfycbwxl_ZvbNtBuoHPGS72bJxCq8QOm3cDV_x8Xhopq4KNRKvlC7XI75Gr2_8vIV5wZXEk/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbyhyPGAFNRl2oAxpruHs668aHHALK7sIUfwFmvwJFLyhkIXsFQSlNdznDuyK8iAnkR1/exec";
 
 const state = { token: sessionStorage.getItem("absensi_token") || "", user: null, classes: [], selected: new Set(), students: [], records: {}, date: localDate(), saved: false };
 const CLASS_ICONS = ["📘","📗","📙","📕","📒"];
