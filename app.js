@@ -1,8 +1,8 @@
 // Versi aplikasi (naikkan setiap update; samakan dengan version.json dan sw.js).
-const APP_VERSION = "1.1.3";
+const APP_VERSION = "1.2.0";
 const APP_VERSION_DATE = "19 Des 2026";
 // Versi Code.gs yang diharapkan aplikasi ini. Jika backend di Apps Script lebih lama, muncul peringatan.
-const EXPECTED_BACKEND = "1.1.3";
+const EXPECTED_BACKEND = "1.2.0";
 
 // Ganti dengan URL Web App Google Apps Script yang berakhiran /exec.
 const API_URL = "https://script.google.com/macros/s/AKfycbwDlzT7qSrlfi27m18e445D1G-fslbOBZc79xfJvOieb_qPwnoUIE2zcB_XD2beazw/exec";
@@ -86,6 +86,9 @@ async function initializeApp() {
   $("loginView").classList.add("hidden"); $("mainView").classList.remove("hidden"); $("logoutBtn").classList.remove("hidden");
   $("greeting").textContent = "Assalamu'alaikum, " + state.user.nama;
   $("userMeta").textContent = state.user.role === "admin" ? "Administrator • Semua kelas" : "Guru • " + state.classes.map(c=>c.nama_kelas).join(", ");
+  const isAdmin = state.user.role === "admin";
+  $("holidayPanel").classList.toggle("hidden", !isAdmin);
+  if (isAdmin) { $("holYear").value = state.date.slice(0,4); loadHolidays().catch(err => setHolMsg(err.message, true)); }
   state.selected = new Set(); // default kosong: guru memilih kelas sendiri
   renderClassPicker();
   $("dateSelect").value = state.date; $("monthSelect").value = localMonth();
@@ -265,23 +268,104 @@ function shareWhatsApp() {
   window.open("https://wa.me/?text=" + encodeURIComponent(buildWhatsAppText()), "_blank", "noopener");
 }
 
-async function loadReport() {
-  const bulan=$("monthSelect").value;
+function reportMsg(text, error=false) { $("reportMsg").textContent = text; $("reportMsg").classList.toggle("error", error); }
+async function fetchReports() {
+  const bulan = $("monthSelect").value;
   const classes = selectedClasses();
-  if(!bulan) return;
-  if(!classes.length) { $("reportArea").innerHTML='<p class="muted">Centang minimal satu kelas.</p>'; return; }
+  if (!bulan) throw new Error("Pilih bulan terlebih dahulu.");
+  if (!classes.length) throw new Error("Centang minimal satu kelas di bagian Absensi Harian.");
+  const results = await Promise.all(classes.map(c => call({action:"report", kelas_id:c.kelas_id, bulan})));
+  return classes.map((c, i) => ({ kelas: c, res: results[i] }));
+}
+// Tabel rekap per hari. Kolom Minggu dan hari libur berwarna merah.
+function renderMatrix(c, res) {
+  const title = `<p class="report-class">${classIcon(c.kelas_id)} ${escapeHtml(c.nama_kelas)} <small>• Hari efektif: ${res.efektif}</small></p>`;
+  if (!res.report.length) return title + '<p class="muted">Belum ada data santri.</p>';
+  const cls = x => "day" + (x.libur ? " hol" : "");
+  const head = res.dates.map(x => `<th class="${cls(x)}" title="${escapeHtml(x.ket)}">${x.d}</th>`).join("");
+  const rows = res.report.map((r, i) =>
+    `<tr><td class="no">${i+1}</td><td class="nm">${escapeHtml(r.nama_santri)}</td>` +
+    res.dates.map(x => `<td class="${cls(x)}">${r.days && r.days[x.d] ? r.days[x.d] : ""}</td>`).join("") +
+    `<td class="tot">${r.H}</td><td class="tot">${r.S}</td><td class="tot">${r.I}</td><td class="tot">${r.A}</td></tr>`).join("");
+  const libur = res.dates.filter(x => x.libur && !x.minggu).map(x => `${x.d} (${escapeHtml(x.ket)})`).join(", ");
+  return title +
+    `<div class="matrix-wrap"><table class="report-matrix"><thead><tr><th class="no">No</th><th class="nm">Nama</th>${head}<th class="tot">H</th><th class="tot">S</th><th class="tot">I</th><th class="tot">A</th></tr></thead><tbody>${rows}</tbody></table></div>` +
+    `<p class="matrix-note">H Hadir • S Sakit • I Izin • A Alpa. Kolom merah = Minggu/libur (tidak dihitung di total).${libur ? "<br>Libur selain Minggu: " + libur : ""}</p>`;
+}
+async function loadReport() {
+  reportMsg("");
+  if (!$("monthSelect").value) return;
   showLoading(true);
   try {
-    const results = await Promise.all(classes.map(c => call({action:"report",kelas_id:c.kelas_id,bulan})));
-    $("reportArea").innerHTML = results.map((res, i) => {
-      const rows = res.report;
-      const title = `<p class="report-class">${classIcon(classes[i].kelas_id)} ${escapeHtml(classes[i].nama_kelas)}</p>`;
-      if(!rows.length) return title + '<p class="muted">Belum ada data santri.</p>';
-      return title + `<table class="report-table"><thead><tr><th>Nama Santri</th><th>H</th><th>S</th><th>I</th><th>A</th><th>Total</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${escapeHtml(r.nama_santri)}</td><td>${r.H}</td><td>${r.S}</td><td>${r.I}</td><td>${r.A}</td><td><b>${r.H+r.S+r.I+r.A}</b></td></tr>`).join("")}</tbody></table>`;
-    }).join("");
-  } catch(err) { $("reportArea").textContent=err.message; }
+    const items = await fetchReports();
+    $("reportArea").innerHTML = items.map(x => renderMatrix(x.kelas, x.res)).join("");
+  } catch(err) { reportMsg(err.message, true); }
   finally { showLoading(false); }
 }
+
+// ---- PDF rekap (jsPDF dimuat dari folder vendor/ hanya saat tombol ditekan) ----
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = src; s.onload = resolve;
+    s.onerror = () => reject(new Error("Gagal memuat " + src + ". Pastikan folder vendor/ ikut ter-upload ke GitHub."));
+    document.head.appendChild(s);
+  });
+}
+async function ensurePdfLibs() {
+  if (!(window.jspdf && window.jspdf.jsPDF)) await loadScript("./vendor/jspdf.umd.min.js");
+  if (!window.jspdf.jsPDF.API.autoTable) await loadScript("./vendor/jspdf.plugin.autotable.min.js");
+  if (typeof window.buildRekapPdf !== "function") throw new Error("File pdf-rekap.js belum ter-upload ke GitHub.");
+}
+async function downloadPdf() {
+  reportMsg("");
+  showLoading(true);
+  try {
+    const items = await fetchReports();
+    $("reportArea").innerHTML = items.map(x => renderMatrix(x.kelas, x.res)).join("");
+    await ensurePdfLibs();
+    const bulan = $("monthSelect").value;
+    const doc = window.buildRekapPdf(window.jspdf.jsPDF,
+      items.map(x => ({ kelas: x.kelas.nama_kelas, res: x.res })),
+      { bulan, pencetak: state.user.nama, dicetak: shortDate(localDate()) });
+    const slug = items.map(x => x.kelas.nama_kelas).join("-").replace(/[^\w]+/g, "-");
+    doc.save("Rekap-Kehadiran-" + slug + "-" + bulan + ".pdf");
+    reportMsg("PDF rekap " + items.length + " kelas dibuat. Cek folder Unduhan/Downloads.");
+  } catch(err) { reportMsg(err.message, true); }
+  finally { showLoading(false); }
+}
+$("pdfBtn").addEventListener("click", downloadPdf);
+
+// ---- Hari libur (khusus admin) ----
+function setHolMsg(text, error=false) { $("holMsg").textContent = text; $("holMsg").classList.toggle("error", error); }
+async function loadHolidays() {
+  const y = $("holYear").value || state.date.slice(0,4);
+  const r = await call({action:"holidays", prefix:y});
+  $("holidayList").innerHTML = r.holidays.length
+    ? r.holidays.map(h => `<div class="holiday-item"><div><b>${escapeHtml(shortDate(h.tanggal))}</b><small>${escapeHtml(h.keterangan)}</small></div><button type="button" class="soft-button danger" data-date="${escapeHtml(h.tanggal)}">Hapus</button></div>`).join("")
+    : '<p class="muted">Belum ada hari libur tambahan untuk tahun ini. Hari Minggu otomatis libur.</p>';
+  $("holidayList").querySelectorAll("button[data-date]").forEach(btn => btn.addEventListener("click", async () => {
+    const d = btn.dataset.date;
+    if (!confirm("Hapus hari libur " + shortDate(d) + "?")) return;
+    showLoading(true);
+    try { const res = await call({action:"deleteHoliday", tanggal:d}); setHolMsg(res.message); await loadHolidays(); }
+    catch(err) { setHolMsg(err.message, true); }
+    finally { showLoading(false); }
+  }));
+}
+$("holYear").addEventListener("change", () => loadHolidays().catch(err => setHolMsg(err.message, true)));
+$("holidayForm").addEventListener("submit", async e => {
+  e.preventDefault(); setHolMsg(""); showLoading(true);
+  try {
+    const dari = $("holFrom").value;
+    const r = await call({action:"addHoliday", dari, sampai:$("holTo").value, keterangan:$("holNote").value});
+    $("holYear").value = dari.slice(0,4); // tampilkan tahun dari tanggal yang baru ditambah
+    $("holidayForm").reset();
+    setHolMsg(r.message);
+    await loadHolidays();
+  } catch(err) { setHolMsg(err.message, true); }
+  finally { showLoading(false); }
+});
 $("passwordForm").addEventListener("submit", async e=>{
   e.preventDefault(); showLoading(true);
   try {

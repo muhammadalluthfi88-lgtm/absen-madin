@@ -11,7 +11,9 @@ Aplikasi web responsif/PWA dengan frontend GitHub Pages, backend Google Apps Scr
 - Absensi harian: H (Hadir), S (Sakit), I (Izin), A (Alpa).
 - Tombol "Hadir semua" (untuk semua kelas yang dicentang), pencarian santri, ubah status, dan simpan.
 - Mencegah catatan ganda per santri, kelas, dan tanggal (update jika sudah ada).
-- Rekap bulanan per santri.
+- **Rekap bulanan per hari** (tabel tanggal 1 sampai akhir bulan) dengan total H/S/I/A per santri.
+- **Unduh PDF rekap kehadiran** (A4 landscape, satu halaman per kelas yang dicentang).
+- **Hari libur oleh admin**: menu *Hari Libur* (tambah satu hari atau rentang tanggal, hapus). Hari Minggu otomatis libur. Kolom libur berwarna **merah** di rekap dan PDF, dan tidak dihitung sebagai hari efektif.
 - Ganti password.
 - Tampilan responsif dan dukungan instalasi PWA.
 - **Popup ajakan pasang aplikasi**: saat dibuka di browser dan belum terpasang, muncul popup berisi instruksi dan tombol Pasang Sekarang (Android/Chrome) atau petunjuk Tambah ke Layar Utama (iPhone). Popup tidak muncul jika aplikasi dibuka dari ikon yang sudah terpasang.
@@ -66,7 +68,7 @@ Kolom `role`:
 
 ## D. Deploy frontend ke GitHub Pages
 1. Buat repository GitHub, misalnya `absensi-santri-madin`.
-2. Upload `index.html`, `styles.css`, `app.js`, `install.js`, `manifest.webmanifest`, `sw.js`, `icon-192.png`, dan `icon-512.png` ke root repository.
+2. Upload `index.html`, `styles.css`, `app.js`, `pdf-rekap.js`, `install.js`, `manifest.webmanifest`, `sw.js`, `version.json`, `icon-192.png`, `icon-512.png`, dan **folder `vendor/`** (berisi library PDF) ke repository.
 3. Buka `app.js`, ganti:
 ```javascript
 const API_URL = "PASTE_URL_WEB_APP_APPS_SCRIPT_DI_SINI";
@@ -93,6 +95,8 @@ dengan URL `/exec` dari deployment Apps Script.
 - `index.html` — antarmuka.
 - `styles.css` — desain responsif.
 - `app.js` — logika frontend/API.
+- `pdf-rekap.js` — pembuat PDF rekap kehadiran.
+- `vendor/` — library jsPDF dan jsPDF-AutoTable (lisensi MIT), dimuat hanya saat tombol PDF ditekan.
 - `manifest.webmanifest` — metadata PWA.
 - `install.js` — popup ajakan memasang aplikasi.
 - `sw.js` — cache aset frontend.
@@ -119,7 +123,7 @@ dengan URL `/exec` dari deployment Apps Script.
 - Setelah `Code.gs` ini dipasang, semua guru perlu login sekali lagi.
 
 ## Versi aplikasi
-- Versi tampil di bagian bawah halaman (contoh: `Versi 1.1.3 • 19 Des 2026 ✓ terbaru`).
+- Versi tampil di bagian bawah halaman (contoh: `Versi 1.2.0 • 19 Des 2026 ✓ terbaru`).
 - Saat update, naikkan nomor versi di **tiga tempat**: `APP_VERSION` di `app.js`, `version.json`, dan `CACHE` di `sw.js`.
 - Jika tulisan versi di HP masih lama setelah upload ke GitHub, tunggu 1-2 menit (GitHub Pages) lalu buka ulang aplikasi. Tanda `✓ terbaru` berarti sudah sama dengan GitHub.
 - Perubahan `Code.gs` harus di-deploy ulang di Apps Script (**Deploy > Manage deployments > Edit > New version**).
@@ -135,3 +139,8 @@ dengan URL `/exec` dari deployment Apps Script.
   - Jika ada baris ganda (santri + tanggal sama), yang paling bawah dipakai, dan rekap bulanan tidak lagi menghitung ganda.
   - Mencegah hasil pemuatan lama menimpa hasil baru saat kelas/tanggal diganti cepat-cepat.
   - **Wajib deploy ulang Code.gs** (Deploy > Manage deployments > Edit > Version: New version > Deploy), lalu upload file frontend ke GitHub.
+- 1.2.0: fitur baru.
+  - **Unduh PDF Rekap**: tombol di bagian Rekap Bulanan. Isi tabel per hari (tanggal 1 sampai akhir bulan) + total H/S/I/A, nama pencetak, dan daftar hari libur.
+  - **Hari Libur (khusus admin)**: tambah satu tanggal atau rentang (maks. 62 hari), hapus per tanggal. Disimpan di sheet `LIBUR` yang dibuat otomatis (tidak perlu menjalankan setup lagi). Guru tidak dapat mengubahnya.
+  - **Kolom merah**: hari Minggu dan hari libur diwarnai merah di tabel rekap dan PDF. Catatan absensi pada hari libur tetap tampil, tetapi tidak dihitung ke total dan hari efektif.
+  - **Wajib deploy ulang Code.gs** (Edit > New version), lalu upload frontend termasuk `pdf-rekap.js` dan folder `vendor/`.

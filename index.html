@@ -80,7 +80,23 @@
             <label>Bulan<input id="monthSelect" type="month"></label>
             <button id="loadReportBtn" class="soft-button report-button">Tampilkan rekap</button>
           </div>
-          <div id="reportArea" class="report-area"><p class="muted">Pilih bulan untuk melihat rekap kehadiran.</p></div>
+          <button id="pdfBtn" class="primary full pdf-button" type="button">📄 Unduh PDF Rekap</button>
+          <p id="reportMsg" class="message" role="status"></p>
+          <div id="reportArea" class="report-area"><p class="muted">Pilih bulan untuk melihat rekap kehadiran. Kolom merah = hari Minggu dan hari libur.</p></div>
+        </section>
+
+        <section id="holidayPanel" class="panel hidden">
+          <div class="section-heading"><div><p class="eyebrow">KHUSUS ADMIN</p><h2>Hari Libur</h2></div></div>
+          <p class="muted">Hari Minggu otomatis libur. Tambahkan hari libur lain (tanggal merah, libur semester, dll.). Kolomnya berwarna merah di rekap dan PDF, serta tidak dihitung sebagai hari efektif.</p>
+          <form id="holidayForm" class="holiday-form">
+            <label>Dari tanggal<input id="holFrom" type="date" required></label>
+            <label>Sampai tanggal (kosongkan jika satu hari)<input id="holTo" type="date"></label>
+            <label>Keterangan<input id="holNote" maxlength="80" required placeholder="Contoh: Maulid Nabi"></label>
+            <button class="primary full" type="submit">Tambah hari libur</button>
+          </form>
+          <p id="holMsg" class="message" role="status"></p>
+          <label class="holiday-year">Daftar libur tahun<input id="holYear" type="number" min="2000" max="2100" step="1"></label>
+          <div id="holidayList" class="holiday-list"></div>
         </section>
 
         <section class="panel password-panel">
@@ -107,6 +123,7 @@
       <button id="installLater" class="soft-button full" type="button">Nanti saja</button>
     </div>
   </div>
+  <script src="pdf-rekap.js"></script>
   <script src="app.js"></script>
   <script src="install.js"></script>
 </body>

@@ -14,14 +14,15 @@
  * tanpa masalah CORS/preflight. Semua aksi tulis tetap memerlukan token sesi.
  */
 
-const BACKEND_VERSION = '1.1.3';
+const BACKEND_VERSION = '1.2.0';
 
 const APP = {
   SHEETS: {
     KELAS: 'KELAS',
     SANTRI: 'SANTRI',
     ABSENSI: 'ABSENSI',
-    PENGGUNA: 'PENGGUNA'
+    PENGGUNA: 'PENGGUNA',
+    LIBUR: 'LIBUR'
   },
   SESSION_SECONDS: 5184000, // 60 hari (minimal 30 hari; diperpanjang otomatis tiap aplikasi dibuka)
   DEFAULT_ADMIN: { username: 'admin', password: 'GantiSaya123!' }
@@ -34,6 +35,7 @@ function setupAbsensi() {
   ensureSheet_(ss, APP.SHEETS.KELAS, ['kelas_id', 'nama_kelas', 'aktif']);
   ensureSheet_(ss, APP.SHEETS.SANTRI, ['santri_id', 'nis', 'nama_santri', 'kelas_id', 'aktif']);
   ensureSheet_(ss, APP.SHEETS.ABSENSI, ['tanggal', 'santri_id', 'kelas_id', 'status', 'catatan', 'updated_at', 'updated_by']);
+  ensureSheet_(ss, APP.SHEETS.LIBUR, ['tanggal', 'keterangan', 'dibuat_oleh']);
   const users = ensureSheet_(ss, APP.SHEETS.PENGGUNA,
     ['username', 'password_hash', 'salt', 'nama', 'role', 'kelas_ids', 'aktif']);
 
@@ -59,7 +61,7 @@ function setupAbsensi() {
     ]);
   }
 
-  [APP.SHEETS.KELAS, APP.SHEETS.SANTRI, APP.SHEETS.ABSENSI, APP.SHEETS.PENGGUNA]
+  [APP.SHEETS.KELAS, APP.SHEETS.SANTRI, APP.SHEETS.ABSENSI, APP.SHEETS.PENGGUNA, APP.SHEETS.LIBUR]
     .forEach(name => {
       const sh = ss.getSheetByName(name);
       sh.setFrozenRows(1);
@@ -103,6 +105,9 @@ function route_(p) {
     case 'attendance': return attendance_(user, p);
     case 'saveAttendance': return saveAttendance_(user, p);
     case 'report': return report_(user, p);
+    case 'holidays': return holidays_(user, p);
+    case 'addHoliday': return addHoliday_(user, p);
+    case 'deleteHoliday': return deleteHoliday_(user, p);
     case 'changePassword': return changePassword_(user, p);
     default: return { ok: false, error: 'Aksi tidak dikenal.' };
   }
@@ -287,6 +292,23 @@ function report_(user, p) {
   if (!canAccessClass_(user, kelasId)) return { ok: false, error: 'Tidak memiliki akses ke kelas ini.' };
   if (!/^\d{4}-\d{2}$/.test(month)) return { ok: false, error: 'Bulan tidak valid.' };
 
+  // Kalender bulan ini: hari Minggu otomatis libur, ditambah hari libur dari sheet LIBUR.
+  const y = Number(month.slice(0, 4)), m = Number(month.slice(5, 7));
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const hol = {};
+  holidayRows_().forEach(h => { if (h.tanggal.slice(0, 7) === month) hol[h.tanggal] = h.keterangan; });
+  const dates = [];
+  let efektif = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const t = month + '-' + ('0' + d).slice(-2);
+    const minggu = isSunday_(t);
+    const khusus = hol[t] !== undefined;
+    const libur = minggu || khusus;
+    if (!libur) efektif++;
+    dates.push({ d: d, tanggal: t, dow: new Date(Date.UTC(y, m - 1, d)).getUTCDay(), libur: libur, minggu: minggu,
+      ket: khusus ? (hol[t] || 'Libur') : (minggu ? 'Minggu' : '') });
+  }
+
   const students = readObjects_(APP.SHEETS.SANTRI)
     .filter(r => truthy_(r.aktif) && String(r.kelas_id).trim() === kelasId);
   // Satu catatan per santri per tanggal (jika ada baris ganda, yang paling bawah dipakai).
@@ -302,15 +324,126 @@ function report_(user, p) {
   students.forEach(s => summary[String(s.santri_id).trim()] = {
     santri_id: String(s.santri_id).trim(),
     nama_santri: String(s.nama_santri),
-    H: 0, S: 0, I: 0, A: 0
+    H: 0, S: 0, I: 0, A: 0,
+    days: {}
   });
   Object.keys(latest).forEach(k => {
     const r = latest[k];
     const item = summary[String(r.santri_id).trim()];
+    if (!item) return;
     const st = String(r.status).trim();
-    if (item && item[st] !== undefined) item[st]++;
+    const day = Number(k.slice(8, 10));
+    if (['H', 'S', 'I', 'A'].indexOf(st) < 0) return;
+    item.days[day] = st;
+    // Hari Minggu/libur ditampilkan bila ada catatan, tetapi tidak dihitung ke total.
+    if (!dates[day - 1].libur) item[st]++;
   });
-  return { ok: true, report: Object.values(summary).sort((a,b) => a.nama_santri.localeCompare(b.nama_santri, 'id')) };
+  return {
+    ok: true, bulan: month, efektif: efektif, dates: dates,
+    report: Object.values(summary).sort((a, b) => a.nama_santri.localeCompare(b.nama_santri, 'id'))
+  };
+}
+
+// ===== HARI LIBUR (sheet LIBUR: tanggal, keterangan, dibuat_oleh). Minggu otomatis libur, tidak disimpan. =====
+function holidaySheet_() {
+  const ss = ss_();
+  let sh = ss.getSheetByName(APP.SHEETS.LIBUR);
+  if (!sh) {
+    sh = ss.insertSheet(APP.SHEETS.LIBUR);
+    sh.appendRow(['tanggal', 'keterangan', 'dibuat_oleh']);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, 3).setFontWeight('bold').setBackground('#e8eefc');
+    sh.getRange(2, 1, Math.max(sh.getMaxRows() - 1, 1), 1).setNumberFormat('@');
+  }
+  return sh;
+}
+function holidayRows_() {
+  const sh = holidaySheet_();
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, 3).getValues()
+    .map((r, i) => ({ row: i + 2, tanggal: dateCell_(r[0]), keterangan: String(r[1] || '').trim() }))
+    .filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x.tanggal));
+}
+function isSunday_(ymd) {
+  const f = String(ymd).split('-').map(Number);
+  return new Date(Date.UTC(f[0], f[1] - 1, f[2])).getUTCDay() === 0;
+}
+function dateRange_(from, to) {
+  const a = from.split('-').map(Number), b = to.split('-').map(Number);
+  const out = [];
+  for (let t = Date.UTC(a[0], a[1] - 1, a[2]); t <= Date.UTC(b[0], b[1] - 1, b[2]); t += 86400000) {
+    out.push(new Date(t).toISOString().slice(0, 10));
+  }
+  return out;
+}
+function requireAdmin_(user) {
+  return user.role === 'admin' ? null : { ok: false, error: 'Hanya admin yang dapat mengatur hari libur.' };
+}
+
+function holidays_(user, p) {
+  const prefix = String(p.prefix || '');
+  if (!/^\d{4}(-\d{2})?$/.test(prefix)) return { ok: false, error: 'Periode tidak valid.' };
+  const byDate = {};
+  holidayRows_().forEach(h => { if (h.tanggal.indexOf(prefix) === 0) byDate[h.tanggal] = { tanggal: h.tanggal, keterangan: h.keterangan }; });
+  const list = Object.keys(byDate).sort().map(k => byDate[k]);
+  return { ok: true, holidays: list };
+}
+
+function addHoliday_(user, p) {
+  const denied = requireAdmin_(user);
+  if (denied) return denied;
+  const dari = validDate_(p.dari);
+  const sampai = p.sampai ? validDate_(p.sampai) : dari;
+  // Awalan = + - @ dibuang agar teks tidak dibaca Sheets sebagai rumus.
+  const ket = String(p.keterangan || '').trim().replace(/^[=+\-@\s]+/, '').slice(0, 80);
+  if (!ket) return { ok: false, error: 'Keterangan hari libur wajib diisi.' };
+  if (sampai < dari) return { ok: false, error: 'Tanggal "sampai" tidak boleh sebelum tanggal "dari".' };
+  const dates = dateRange_(dari, sampai);
+  if (dates.length > 62) return { ok: false, error: 'Rentang libur maksimal 62 hari sekali tambah.' };
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = holidaySheet_();
+    const existing = {};
+    holidayRows_().forEach(h => existing[h.tanggal] = h.row);
+    const toAppend = [];
+    let diperbarui = 0;
+    dates.forEach(d => {
+      if (existing[d]) { sh.getRange(existing[d], 2).setValue(ket); diperbarui++; }
+      else toAppend.push([d, ket, user.username]);
+    });
+    if (toAppend.length) {
+      const startRow = Math.max(sh.getLastRow(), 1) + 1;
+      const endRow = startRow + toAppend.length - 1;
+      if (endRow > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), endRow - sh.getMaxRows());
+      sh.getRange(startRow, 1, toAppend.length, 1).setNumberFormat('@');
+      sh.getRange(startRow, 1, toAppend.length, 3).setValues(toAppend);
+    }
+    SpreadsheetApp.flush();
+    return { ok: true, ditambah: toAppend.length, diperbarui: diperbarui,
+      message: toAppend.length + ' hari libur ditambahkan' + (diperbarui ? ', ' + diperbarui + ' diperbarui.' : '.') };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteHoliday_(user, p) {
+  const denied = requireAdmin_(user);
+  if (denied) return denied;
+  const tanggal = validDate_(p.tanggal);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = holidaySheet_();
+    const rows = holidayRows_().filter(h => h.tanggal === tanggal).map(h => h.row).sort((a, b) => b - a);
+    rows.forEach(r => sh.deleteRow(r)); // dari bawah agar nomor baris tidak bergeser
+    SpreadsheetApp.flush();
+    return { ok: true, dihapus: rows.length, message: rows.length ? 'Hari libur dihapus.' : 'Tanggal itu tidak ada di daftar libur.' };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function changePassword_(user, p) {
