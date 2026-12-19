@@ -14,7 +14,7 @@
  * tanpa masalah CORS/preflight. Semua aksi tulis tetap memerlukan token sesi.
  */
 
-const BACKEND_VERSION = '1.1.2';
+const BACKEND_VERSION = '1.1.3';
 
 const APP = {
   SHEETS: {
@@ -186,17 +186,20 @@ function attendance_(user, p) {
   const kelasId = String(p.kelas_id || '');
   const tanggal = validDate_(p.tanggal);
   if (!canAccessClass_(user, kelasId)) return { ok: false, error: 'Tidak memiliki akses ke kelas ini.' };
-  const records = readObjects_(APP.SHEETS.ABSENSI)
-    .filter(r => dateCell_(r.tanggal) === tanggal && String(r.kelas_id).trim() === kelasId)
-    .map(r => ({
-      santri_id: String(r.santri_id),
-      status: String(r.status),
-      catatan: String(r.catatan || '')
-    }));
-  // Info diagnosa: berapa baris absensi kelas ini & contoh tanggal yang terbaca di sheet.
   const all = readObjects_(APP.SHEETS.ABSENSI).filter(r => String(r.kelas_id).trim() === kelasId);
-  const contoh = [];
-  all.slice(-3).forEach(r => contoh.push(dateCell_(r.tanggal)));
+  // Jika ada baris ganda (santri + tanggal sama), baris paling bawah yang dipakai.
+  const byId = {};
+  all.forEach(r => {
+    if (dateCell_(r.tanggal) !== tanggal) return;
+    byId[String(r.santri_id).trim()] = {
+      santri_id: String(r.santri_id).trim(),
+      status: String(r.status).trim(),
+      catatan: String(r.catatan || '')
+    };
+  });
+  const records = Object.keys(byId).map(k => byId[k]);
+  // Info diagnosa: berapa baris absensi kelas ini & contoh tanggal yang terbaca di sheet.
+  const contoh = all.slice(-3).map(r => dateCell_(r.tanggal));
   return { ok: true, records: records, backend: BACKEND_VERSION, dbg: { baris_kelas: all.length, contoh_tanggal: contoh } };
 }
 
@@ -210,40 +213,69 @@ function saveAttendance_(user, p) {
   lock.waitLock(15000);
   try {
     const sh = sheet_(APP.SHEETS.ABSENSI);
-    const values = sh.getDataRange().getValues();
-    const header = values[0].map(String);
+    const width = sh.getLastColumn();
+    const header = sh.getRange(1, 1, 1, width).getValues()[0].map(String);
     const ix = {};
-    header.forEach((h, i) => ix[h] = i);
-    // Simpan kolom tanggal sebagai teks biasa agar Sheets tidak mengubahnya menjadi Date.
-    sh.getRange(2, ix.tanggal + 1, Math.max(sh.getMaxRows() - 1, 1), 1).setNumberFormat('@');
+    header.forEach((h, i) => ix[h.trim()] = i);
+    ['tanggal', 'santri_id', 'kelas_id', 'status', 'catatan', 'updated_at', 'updated_by'].forEach(h => {
+      if (ix[h] === undefined) throw new Error('Header kolom "' + h + '" tidak ditemukan di sheet ABSENSI.');
+    });
+
+    // Baca data sekali saja, lalu cari baris yang sudah ada (santri + kelas + tanggal sama).
+    const lastRow = sh.getLastRow();
+    const values = lastRow > 1 ? sh.getRange(2, 1, lastRow - 1, width).getValues() : [];
     const rowByKey = {};
-    for (let i = 1; i < values.length; i++) {
+    for (let i = 0; i < values.length; i++) {
       const row = values[i];
       if (dateCell_(row[ix.tanggal]) === tanggal && String(row[ix.kelas_id]).trim() === kelasId) {
-        rowByKey[String(row[ix.santri_id])] = i + 1;
+        rowByKey[String(row[ix.santri_id]).trim()] = i; // indeks di array values
       }
     }
 
     const validIds = new Set(readObjects_(APP.SHEETS.SANTRI)
       .filter(r => truthy_(r.aktif) && String(r.kelas_id).trim() === kelasId)
-      .map(r => String(r.santri_id)));
+      .map(r => String(r.santri_id).trim()));
 
+    const now = new Date();
+    const toAppend = [];
+    const pending = {};
     let saved = 0;
     p.records.forEach(rec => {
-      const id = String(rec.santri_id || '');
-      const status = String(rec.status || '');
+      const id = String(rec.santri_id || '').trim();
+      const status = String(rec.status || '').trim();
       if (!validIds.has(id) || !['H', 'S', 'I', 'A'].includes(status)) return;
-      const row = [
-        tanggal, id, kelasId, status,
-        String(rec.catatan || '').slice(0, 250),
-        new Date(), user.username
-      ];
+      const line = new Array(width).fill('');
+      line[ix.tanggal] = tanggal;
+      line[ix.santri_id] = id;
+      line[ix.kelas_id] = kelasId;
+      line[ix.status] = status;
+      line[ix.catatan] = String(rec.catatan || '').slice(0, 250);
+      line[ix.updated_at] = now;
+      line[ix.updated_by] = user.username;
       const existing = rowByKey[id];
-      if (existing) sh.getRange(existing, 1, 1, row.length).setValues([row]);
-      else sh.appendRow(row);
+      if (pending[id] !== undefined) {
+        toAppend[pending[id]] = line; // santri sama dua kali dalam satu permintaan: yang terakhir dipakai
+      } else if (existing !== undefined) {
+        line[ix.tanggal] = values[existing][ix.tanggal]; // pertahankan nilai tanggal asli di sel itu
+        sh.getRange(existing + 2, 1, 1, width).setValues([line]);
+      } else {
+        pending[id] = toAppend.length;
+        toAppend.push(line);
+      }
       saved++;
     });
-    return { ok: true, saved: saved, message: saved + ' data absensi berhasil disimpan.' };
+
+    // Baris baru ditulis sekaligus (satu operasi) dan kolom tanggal dipaksa berformat teks
+    // agar Sheets tidak mengubah "2026-12-19" menjadi tanggal.
+    if (toAppend.length) {
+      const startRow = Math.max(lastRow, 1) + 1;
+      const endRow = startRow + toAppend.length - 1;
+      if (endRow > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), endRow - sh.getMaxRows());
+      sh.getRange(startRow, ix.tanggal + 1, toAppend.length, 1).setNumberFormat('@');
+      sh.getRange(startRow, 1, toAppend.length, width).setValues(toAppend);
+    }
+    SpreadsheetApp.flush();
+    return { ok: true, saved: saved, baru: toAppend.length, backend: BACKEND_VERSION, message: saved + ' data absensi berhasil disimpan.' };
   } finally {
     lock.releaseLock();
   }
@@ -256,19 +288,27 @@ function report_(user, p) {
   if (!/^\d{4}-\d{2}$/.test(month)) return { ok: false, error: 'Bulan tidak valid.' };
 
   const students = readObjects_(APP.SHEETS.SANTRI)
-    .filter(r => truthy_(r.aktif) && String(r.kelas_id) === kelasId);
-  const records = readObjects_(APP.SHEETS.ABSENSI)
-    .filter(r => String(r.kelas_id).trim() === kelasId && dateCell_(r.tanggal).slice(0, 7) === month);
+    .filter(r => truthy_(r.aktif) && String(r.kelas_id).trim() === kelasId);
+  // Satu catatan per santri per tanggal (jika ada baris ganda, yang paling bawah dipakai).
+  const latest = {};
+  readObjects_(APP.SHEETS.ABSENSI)
+    .filter(r => String(r.kelas_id).trim() === kelasId)
+    .forEach(r => {
+      const d = dateCell_(r.tanggal);
+      if (d.slice(0, 7) === month) latest[d + '|' + String(r.santri_id).trim()] = r;
+    });
 
   const summary = {};
-  students.forEach(s => summary[String(s.santri_id)] = {
-    santri_id: String(s.santri_id),
+  students.forEach(s => summary[String(s.santri_id).trim()] = {
+    santri_id: String(s.santri_id).trim(),
     nama_santri: String(s.nama_santri),
     H: 0, S: 0, I: 0, A: 0
   });
-  records.forEach(r => {
-    const item = summary[String(r.santri_id)];
-    if (item && item[String(r.status)] !== undefined) item[String(r.status)]++;
+  Object.keys(latest).forEach(k => {
+    const r = latest[k];
+    const item = summary[String(r.santri_id).trim()];
+    const st = String(r.status).trim();
+    if (item && item[st] !== undefined) item[st]++;
   });
   return { ok: true, report: Object.values(summary).sort((a,b) => a.nama_santri.localeCompare(b.nama_santri, 'id')) };
 }
@@ -320,11 +360,18 @@ function ensureSheet_(ss, name, headers) {
   if (sh.getLastRow() === 0) sh.appendRow(headers);
   return sh;
 }
+// Spreadsheet dibuka cukup sekali per permintaan (openById lambat; dulu dipanggil berkali-kali).
+let SS_CACHE_ = null;
+function ss_() {
+  if (!SS_CACHE_) {
+    const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+    if (!id) throw new Error('Jalankan setupAbsensi() terlebih dahulu.');
+    SS_CACHE_ = SpreadsheetApp.openById(id);
+  }
+  return SS_CACHE_;
+}
 function sheet_(name) {
-  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-  if (!id) throw new Error('Jalankan setupAbsensi() terlebih dahulu.');
-  const ss = SpreadsheetApp.openById(id);
-  const sh = ss.getSheetByName(name);
+  const sh = ss_().getSheetByName(name);
   if (!sh) throw new Error('Sheet ' + name + ' tidak ditemukan.');
   return sh;
 }
@@ -365,10 +412,8 @@ function validDate_(s) {
 let SS_TZ_CACHE_ = null;
 function spreadsheetTz_() {
   if (!SS_TZ_CACHE_) {
-    try {
-      const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-      SS_TZ_CACHE_ = SpreadsheetApp.openById(id).getSpreadsheetTimeZone() || Session.getScriptTimeZone();
-    } catch (_) { SS_TZ_CACHE_ = Session.getScriptTimeZone(); }
+    try { SS_TZ_CACHE_ = ss_().getSpreadsheetTimeZone() || Session.getScriptTimeZone(); }
+    catch (_) { SS_TZ_CACHE_ = Session.getScriptTimeZone(); }
   }
   return SS_TZ_CACHE_;
 }
@@ -381,6 +426,8 @@ function dateCell_(v) {
   const str = String(v).trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
   if (/^\d{5}$/.test(str)) return dateCell_(Number(str));
+  const dmy = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); // 19/12/2026
+  if (dmy) return dmy[3] + '-' + ('0' + dmy[2]).slice(-2) + '-' + ('0' + dmy[1]).slice(-2);
   const d = new Date(str);
   return isNaN(d.getTime()) ? str : Utilities.formatDate(d, spreadsheetTz_(), 'yyyy-MM-dd');
 }

@@ -1,4 +1,4 @@
-const CACHE = "absensi-madin-tt-v1.1.2";
+const CACHE = "absensi-madin-tt-v1.1.3";
 const ASSETS = ["./", "./index.html", "./styles.css", "./app.js", "./install.js", "./icon-192.png", "./icon-512.png", "./manifest.webmanifest"];
 self.addEventListener("install", event => { self.skipWaiting(); event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS))); });
 self.addEventListener("activate", event => event.waitUntil(

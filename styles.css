@@ -8,3 +8,5 @@
 @media(max-width:620px){.app-shell{padding:0 13px 18px}.topbar{height:62px;margin-bottom:19px}.welcome-row{align-items:flex-start;gap:10px}.welcome-row h1{font-size:22px}.today-chip{font-size:10px;padding:8px}.stats-grid{gap:7px}.stat-card{padding:12px 10px;border-radius:12px}.stat-card span{font-size:10px}.stat-card strong{font-size:22px}.panel{padding:16px 13px;border-radius:13px}.filter-grid{gap:8px}.toolbar{flex-wrap:wrap}.toolbar .search{flex-basis:100%}.student-row{gap:5px}.student-name{font-size:12px}.status-group{gap:3px}.status-btn{width:31px;height:33px}.save-bar{align-items:flex-end}.save-bar .primary{padding:12px 13px;font-size:12px}.password-form{grid-template-columns:1fr}.report-button{width:100%}}
 
 .app-version{display:inline-block;margin-top:4px;font-weight:700;color:#6680a1}
+
+.backend-warn{background:#fff4cc;color:#6b4e00;border:1px solid #f0c24b;border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:13px;line-height:1.45}

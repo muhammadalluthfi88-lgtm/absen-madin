@@ -1,6 +1,8 @@
 // Versi aplikasi (naikkan setiap update; samakan dengan version.json dan sw.js).
-const APP_VERSION = "1.1.2";
-const APP_VERSION_DATE = "18 Des 2026";
+const APP_VERSION = "1.1.3";
+const APP_VERSION_DATE = "19 Des 2026";
+// Versi Code.gs yang diharapkan aplikasi ini. Jika backend di Apps Script lebih lama, muncul peringatan.
+const EXPECTED_BACKEND = "1.1.3";
 
 // Ganti dengan URL Web App Google Apps Script yang berakhiran /exec.
 const API_URL = "https://script.google.com/macros/s/AKfycbwDlzT7qSrlfi27m18e445D1G-fslbOBZc79xfJvOieb_qPwnoUIE2zcB_XD2beazw/exec";
@@ -36,7 +38,7 @@ function api(payload) {
     if (!API_URL || API_URL.includes("PASTE_URL")) return reject(new Error("URL Apps Script belum dipasang di app.js."));
     const callback = "absensiCb_" + Date.now() + "_" + Math.floor(Math.random()*100000);
     const script = document.createElement("script");
-    const timer = setTimeout(() => finish(new Error("Koneksi timeout. Periksa URL dan deployment Apps Script.")), 20000);
+    const timer = setTimeout(() => finish(new Error("Koneksi timeout. Periksa sinyal/URL deployment Apps Script, lalu coba lagi.")), 45000);
     function finish(err, data) {
       clearTimeout(timer); delete window[callback]; script.remove();
       err ? reject(err) : resolve(data);
@@ -77,6 +79,7 @@ async function initializeApp() {
   const me = await call({action:"me"});
   state.user = me.user;
   if (me.token) { state.token = me.token; store.set(me.token); } // perpanjang sesi
+  checkBackendVersion(); // tidak menunggu; hanya menampilkan peringatan bila backend belum diperbarui
   const cls = await call({action:"classes"});
   state.classes = cls.classes;
   if (!state.classes.length) throw new Error("Belum ada kelas yang ditugaskan untuk akun ini.");
@@ -88,6 +91,17 @@ async function initializeApp() {
   $("dateSelect").value = state.date; $("monthSelect").value = localMonth();
   $("todayLabel").textContent = shortDate(state.date);
   await loadClassDay();
+}
+async function checkBackendVersion() {
+  const box = $("backendWarn");
+  try {
+    const h = await api({action:"health"});
+    const v = h && h.backend;
+    if (v === EXPECTED_BACKEND) { box.classList.add("hidden"); return; }
+    box.textContent = "⚠ Backend (Apps Script) masih versi " + (v || "lama") + ", aplikasi butuh " + EXPECTED_BACKEND +
+      ". Absensi bisa gagal tersimpan/terbaca. Tempel Code.gs terbaru ke Apps Script, lalu Deploy > Manage deployments > Edit > Version: New version > Deploy.";
+    box.classList.remove("hidden");
+  } catch (_) {}
 }
 function renderClassPicker() {
   $("classPicker").innerHTML = state.classes.map(c => {
@@ -111,7 +125,9 @@ $("shareBtn").addEventListener("click", shareWhatsApp);
 $("loadReportBtn").addEventListener("click", loadReport);
 function markDirty() { state.saved = false; $("shareBtn").classList.add("hidden"); }
 
+let loadSeq = 0;
 async function loadClassDay() {
+  const seq = ++loadSeq;
   message(""); markDirty();
   const classes = selectedClasses();
   if (!classes.length) {
@@ -126,6 +142,7 @@ async function loadClassDay() {
       call({action:"students", kelas_id:c.kelas_id}),
       call({action:"attendance", kelas_id:c.kelas_id, tanggal:state.date})
     ])));
+    if (seq !== loadSeq) return; // ada pemuatan yang lebih baru (kelas/tanggal berubah), abaikan hasil ini
     state.students = []; state.records = {};
     let existing = 0;
     results.forEach(([st, att], i) => {
@@ -142,8 +159,8 @@ async function loadClassDay() {
       const rows = d.reduce((n, x) => n + x.baris_kelas, 0);
       if (rows) message("Belum ada absensi tersimpan untuk " + state.date + ". Tanggal yang ada di sheet: " + [...new Set(d.flatMap(x => x.contoh_tanggal))].join(", ") + " • backend " + (results[0][1].backend || "lama"));
     }
-  } catch(err) { message(err.message, true); }
-  finally { showLoading(false); }
+  } catch(err) { if (seq === loadSeq) message(err.message, true); }
+  finally { if (seq === loadSeq) showLoading(false); }
 }
 function renderStudents() {
   const q = $("studentSearch").value.toLowerCase().trim();
@@ -186,21 +203,38 @@ async function saveAttendance() {
   if (!confirm(`${filled.length - notPresent} santri hadir. ${notPresent} santri tidak dicentang dan dicatat tidak hadir (Alpa/Sakit/Izin). Simpan?`)) return;
   showLoading(true); $("saveBtn").disabled=true; message("");
   let total = 0, current = "";
+  const classes = selectedClasses();
+  const date = state.date;
+  const expected = {}; filled.forEach(s => expected[s.santri_id] = state.records[s.santri_id].status);
   try {
-    for (const c of selectedClasses()) {
+    for (const c of classes) {
       current = c.nama_kelas;
       const records = filled.filter(s => s.kelas_id === c.kelas_id).map(s => ({
         santri_id:s.santri_id, status:state.records[s.santri_id].status, catatan:state.records[s.santri_id].catatan||""
       }));
       for (let i = 0; i < records.length; i += CHUNK_SIZE) {
-        const r = await call({action:"saveAttendance", kelas_id:c.kelas_id, tanggal:state.date, records:records.slice(i, i+CHUNK_SIZE)});
+        const r = await call({action:"saveAttendance", kelas_id:c.kelas_id, tanggal:date, records:records.slice(i, i+CHUNK_SIZE)});
         total += r.saved || 0;
       }
     }
-    state.saved = true;
-    $("shareBtn").classList.remove("hidden");
-    message(`${total} data absensi dari ${selectedClasses().length} kelas berhasil disimpan. Silakan bagikan rekap ke WhatsApp.`);
-  } catch(err) { message((current ? `Gagal menyimpan ${current}: ` : "") + err.message, true); }
+    // Verifikasi: baca ulang dari server, pastikan yang tersimpan sama dengan yang di layar.
+    current = "";
+    const check = await Promise.all(classes.map(c => call({action:"attendance", kelas_id:c.kelas_id, tanggal:date})));
+    let match = 0;
+    check.forEach(res => res.records.forEach(r => { if (expected[r.santri_id] === r.status) match++; }));
+    const want = Object.keys(expected).length;
+    if (match < want) {
+      state.saved = false; $("shareBtn").classList.add("hidden");
+      message(`Peringatan: hanya ${match} dari ${want} data terbaca kembali dari server setelah disimpan. Jangan tutup dulu, tekan Simpan lagi. Jika terulang, periksa versi backend (lihat peringatan kuning di atas) dan tanggal di sheet ABSENSI.`, true);
+    } else {
+      state.saved = true;
+      $("shareBtn").classList.remove("hidden");
+      message(`${total} data absensi dari ${classes.length} kelas berhasil disimpan dan terverifikasi (${match}/${want} terbaca ulang). Silakan bagikan rekap ke WhatsApp.`);
+    }
+  } catch(err) {
+    state.saved = false; $("shareBtn").classList.add("hidden");
+    message((current ? `Gagal menyimpan ${current}: ` : "Gagal memverifikasi: ") + err.message + " — data BELUM pasti tersimpan, tekan Simpan lagi.", true);
+  }
   finally { showLoading(false); $("saveBtn").disabled=false; }
 }
 

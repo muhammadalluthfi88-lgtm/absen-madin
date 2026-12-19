@@ -119,7 +119,7 @@ dengan URL `/exec` dari deployment Apps Script.
 - Setelah `Code.gs` ini dipasang, semua guru perlu login sekali lagi.
 
 ## Versi aplikasi
-- Versi tampil di bagian bawah halaman (contoh: `Versi 1.1.0 • 18 Des 2026 ✓ terbaru`).
+- Versi tampil di bagian bawah halaman (contoh: `Versi 1.1.3 • 19 Des 2026 ✓ terbaru`).
 - Saat update, naikkan nomor versi di **tiga tempat**: `APP_VERSION` di `app.js`, `version.json`, dan `CACHE` di `sw.js`.
 - Jika tulisan versi di HP masih lama setelah upload ke GitHub, tunggu 1-2 menit (GitHub Pages) lalu buka ulang aplikasi. Tanda `✓ terbaru` berarti sudah sama dengan GitHub.
 - Perubahan `Code.gs` harus di-deploy ulang di Apps Script (**Deploy > Manage deployments > Edit > New version**).
@@ -127,3 +127,11 @@ dengan URL `/exec` dari deployment Apps Script.
 ## Catatan versi
 - 1.1.0: sesi login 60 hari + perpanjang otomatis, keterangan versi, service worker network-first, default kelas/santri tidak tercentang.
 - 1.1.1: perbaikan bug — absensi yang sudah disimpan kini dimuat kembali untuk diedit (sebelumnya kosong), rekap bulanan ikut diperbaiki. Perlu deploy ulang Code.gs.
+- 1.1.2: perbaikan pembacaan tanggal dari Spreadsheet (zona waktu spreadsheet, bukan zona waktu script). Perlu deploy ulang Code.gs.
+- 1.1.3: perbaikan absensi tersimpan tetapi terbuka kosong lagi.
+  - Setelah menekan Simpan, aplikasi membaca ulang dari server dan hanya menampilkan "berhasil" bila data benar-benar terbaca (contoh: `34 data ... terverifikasi (34/34 terbaca ulang)`). Jika tidak cocok, muncul peringatan merah dan tombol WhatsApp disembunyikan.
+  - Peringatan kuning di atas halaman bila versi backend (Apps Script) tidak sama dengan versi aplikasi, artinya Code.gs belum di-deploy ulang.
+  - Backend lebih cepat: spreadsheet dibuka sekali per permintaan, baris baru ditulis sekaligus (bukan satu per satu), sehingga tidak mudah kena timeout. Timeout aplikasi dinaikkan 20 detik → 45 detik.
+  - Jika ada baris ganda (santri + tanggal sama), yang paling bawah dipakai, dan rekap bulanan tidak lagi menghitung ganda.
+  - Mencegah hasil pemuatan lama menimpa hasil baru saat kelas/tanggal diganti cepat-cepat.
+  - **Wajib deploy ulang Code.gs** (Deploy > Manage deployments > Edit > Version: New version > Deploy), lalu upload file frontend ke GitHub.
